@@ -242,6 +242,17 @@ export interface ModeBundle {
    * regresses post-deploy.
    */
   contextual_retrieval_disabled: boolean;
+
+  /**
+   * A1/v0.42 — promoted from return-policy config plane to a proper mode knob
+   * so it can be mode-gated AND cache-safe (now folded into knobsHash,
+   * removing the prior cache-skip). DEFAULT OFF in all bundles; activation
+   * deferred.
+   */
+  adaptive_return: boolean;
+  adaptive_return_entity_max: number;
+  adaptive_return_other_max: number;
+  adaptive_return_min_keep: number;
 }
 
 /**
@@ -287,6 +298,10 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // v0.40.3.0 contextual retrieval — none for conservative (minimum surface).
     contextual_retrieval: 'none' as CRMode,
     contextual_retrieval_disabled: false,
+    adaptive_return: false,
+    adaptive_return_entity_max: 2,
+    adaptive_return_other_max: 6,
+    adaptive_return_min_keep: 1,
   }),
   balanced: Object.freeze({
     cache_enabled: true,
@@ -334,6 +349,10 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // per the cost-tier philosophy.
     contextual_retrieval: 'title' as CRMode,
     contextual_retrieval_disabled: false,
+    adaptive_return: false,
+    adaptive_return_entity_max: 2,
+    adaptive_return_other_max: 6,
+    adaptive_return_min_keep: 1,
   }),
   tokenmax: Object.freeze({
     cache_enabled: true,
@@ -375,6 +394,10 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // 10K-page brain; documented in the post-upgrade cost prompt.
     contextual_retrieval: 'per_chunk_synopsis' as CRMode,
     contextual_retrieval_disabled: false,
+    adaptive_return: false,
+    adaptive_return_entity_max: 2,
+    adaptive_return_other_max: 6,
+    adaptive_return_min_keep: 1,
   }),
 });
 
@@ -423,6 +446,10 @@ export interface SearchKeyOverrides {
   // v0.40.3.0 contextual retrieval. CRMode override + soft kill switch.
   contextual_retrieval?: CRMode;
   contextual_retrieval_disabled?: boolean;
+  adaptive_return?: boolean;
+  adaptive_return_entity_max?: number;
+  adaptive_return_other_max?: number;
+  adaptive_return_min_keep?: number;
 }
 
 /**
@@ -463,6 +490,10 @@ export interface SearchPerCallOpts {
   // v0.40.3.0 contextual retrieval per-call overrides.
   contextual_retrieval?: CRMode;
   contextual_retrieval_disabled?: boolean;
+  adaptive_return?: boolean;
+  adaptive_return_entity_max?: number;
+  adaptive_return_other_max?: number;
+  adaptive_return_min_keep?: number;
 }
 
 /**
@@ -552,6 +583,10 @@ export function resolveSearchMode(input: ResolveSearchModeInput): ResolvedSearch
     // v0.40.3.0 contextual retrieval — resolved via the same pick chain.
     contextual_retrieval: pick('contextual_retrieval'),
     contextual_retrieval_disabled: pick('contextual_retrieval_disabled'),
+    adaptive_return: pick('adaptive_return'),
+    adaptive_return_entity_max: pick('adaptive_return_entity_max'),
+    adaptive_return_other_max: pick('adaptive_return_other_max'),
+    adaptive_return_min_keep: pick('adaptive_return_min_keep'),
     resolved_mode,
     mode_valid: valid,
   };
@@ -642,7 +677,11 @@ export function attributeKnob<K extends keyof ModeBundle>(
 // stage that multiplies title-phrase-matching results. A title-boost-on write
 // must NOT be served to a title-boost-off lookup (ranking shifts). Same
 // one-time miss-spike pattern; fills within cache.ttl_seconds.
-export const KNOBS_HASH_VERSION = 7;
+//
+// v=8 — Phase-1 retrieval-knob batch (first item A1: adaptive_return).
+// Later Phase-1 items may append more parts under v=8 — expected and
+// correct, matching v=3's floor_ratio + cross-modal + col/prov batch.
+export const KNOBS_HASH_VERSION = 8;
 
 /**
  * v0.36 (D8 / CDX-2) — second-arg context for the cache key. The
@@ -740,6 +779,11 @@ export function knobsHash(
     `crd=${knobs.contextual_retrieval_disabled ? 1 : 0}`,
     // v=7 addition (append-only) — T2 title-phrase boost (retrieval-maxpool).
     `tib=${knobs.title_boost === undefined ? 'none' : knobs.title_boost.toFixed(4)}`,
+    // v=8 additions (append-only) — A1 adaptive return-sizing folded in so adaptive-on calls cache safely (prior cache-skip removed).
+    `ar=${knobs.adaptive_return ? 1 : 0}`,
+    `arem=${knobs.adaptive_return_entity_max}`,
+    `arom=${knobs.adaptive_return_other_max}`,
+    `armk=${knobs.adaptive_return_min_keep}`,
   ];
   const h = createHash('sha256');
   h.update(parts.join('|'));
@@ -894,6 +938,26 @@ export function loadOverridesFromConfig(
     out.graph_signals = gs === '1' || gs.toLowerCase() === 'true';
   }
 
+  const ar = get('search.adaptive_return');
+  if (ar !== undefined) {
+    out.adaptive_return = ar === '1' || ar.toLowerCase() === 'true';
+  }
+  const arem = get('search.adaptive_return_entity_max');
+  if (arem !== undefined) {
+    const n = parseInt(arem, 10);
+    if (Number.isFinite(n) && n >= 1) out.adaptive_return_entity_max = n;
+  }
+  const arom = get('search.adaptive_return_other_max');
+  if (arom !== undefined) {
+    const n = parseInt(arom, 10);
+    if (Number.isFinite(n) && n >= 1) out.adaptive_return_other_max = n;
+  }
+  const armk = get('search.adaptive_return_min_keep');
+  if (armk !== undefined) {
+    const n = parseInt(armk, 10);
+    if (Number.isFinite(n) && n >= 1) out.adaptive_return_min_keep = n;
+  }
+
   return out;
 }
 
@@ -930,6 +994,10 @@ export const SEARCH_MODE_CONFIG_KEYS: ReadonlyArray<string> = Object.freeze([
   // override at the per-key level without flipping the global mode.
   'search.contextual_retrieval',
   'search.contextual_retrieval_disabled',
+  'search.adaptive_return',
+  'search.adaptive_return_entity_max',
+  'search.adaptive_return_other_max',
+  'search.adaptive_return_min_keep',
 ]);
 
 /**
@@ -981,4 +1049,3 @@ export async function loadSearchModeConfig(
     overrides: loadOverridesFromConfig(configMap),
   };
 }
-

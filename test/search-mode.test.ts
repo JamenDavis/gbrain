@@ -53,6 +53,12 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
   // this AFTER CROSS_MODAL_DEFAULTS so each per-mode block overrides
   // contextual_retrieval to its tier value.
   const CR_DISABLED_DEFAULT = { contextual_retrieval_disabled: false };
+  const ADAPTIVE_RETURN_DEFAULTS = {
+    adaptive_return: false,
+    adaptive_return_entity_max: 2,
+    adaptive_return_other_max: 6,
+    adaptive_return_min_keep: 1,
+  };
 
   test('conservative bundle values are canonical', () => {
     expect(MODE_BUNDLES.conservative).toEqual({
@@ -73,6 +79,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: false,
       ...CR_DISABLED_DEFAULT,
+      ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'none',
     });
   });
@@ -98,6 +105,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: true,
       ...CR_DISABLED_DEFAULT,
+      ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'title',
     });
   });
@@ -121,6 +129,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: true,
       ...CR_DISABLED_DEFAULT,
+      ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'per_chunk_synopsis',
     });
   });
@@ -379,7 +388,8 @@ describe('knobsHash determinism + cross-mode separation (CDX-4)', () => {
     // post-fusion boost stage. A query against a brain with slug_aliases
     // populated must not be served from a cache row written before the
     // boost stage existed.
-    expect(KNOBS_HASH_VERSION).toBe(7);
+    // v0.42 A1: bumped 7→8 to fold adaptive_return into the cache key.
+    expect(KNOBS_HASH_VERSION).toBe(8);
   });
 
   test('T1 (codex): floor_ratio set vs unset produces DIFFERENT hashes (cache contamination prevention)', () => {
@@ -404,6 +414,19 @@ describe('knobsHash determinism + cross-mode separation (CDX-4)', () => {
     const a = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { floor_ratio: 0.85 } }));
     const b = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { floor_ratio: 0.85 } }));
     expect(a).toBe(b);
+  });
+
+  test('A1: adaptive_return off vs on produces different hashes', () => {
+    const off = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { adaptive_return: false } }));
+    const on = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { adaptive_return: true } }));
+    expect(off).not.toBe(on);
+  });
+
+  test('A1: adaptive return caps participate in the hash', () => {
+    const base = resolveSearchMode({ mode: 'balanced', perCall: { adaptive_return: true } });
+    expect(knobsHash(base)).not.toBe(knobsHash({ ...base, adaptive_return_entity_max: 3 }));
+    expect(knobsHash(base)).not.toBe(knobsHash({ ...base, adaptive_return_other_max: 7 }));
+    expect(knobsHash(base)).not.toBe(knobsHash({ ...base, adaptive_return_min_keep: 2 }));
   });
 });
 
@@ -459,6 +482,30 @@ describe('loadOverridesFromConfig flat-map parser', () => {
     expect(loadOverridesFromConfig({ 'search.floor_ratio': '1.5' }).floor_ratio).toBeUndefined();
     expect(loadOverridesFromConfig({ 'search.floor_ratio': 'NaN' }).floor_ratio).toBeUndefined();
     expect(loadOverridesFromConfig({ 'search.floor_ratio': 'cheese' }).floor_ratio).toBeUndefined();
+  });
+
+  test('A1: adaptive_return keys parse from flat config', () => {
+    const ov = loadOverridesFromConfig({
+      'search.adaptive_return': 'true',
+      'search.adaptive_return_entity_max': '3',
+      'search.adaptive_return_other_max': '8',
+      'search.adaptive_return_min_keep': '2',
+    });
+    expect(ov.adaptive_return).toBe(true);
+    expect(ov.adaptive_return_entity_max).toBe(3);
+    expect(ov.adaptive_return_other_max).toBe(8);
+    expect(ov.adaptive_return_min_keep).toBe(2);
+  });
+
+  test('A1: adaptive_return numeric keys reject values below 1', () => {
+    const ov = loadOverridesFromConfig({
+      'search.adaptive_return_entity_max': '0',
+      'search.adaptive_return_other_max': '-1',
+      'search.adaptive_return_min_keep': 'NaN',
+    });
+    expect(ov.adaptive_return_entity_max).toBeUndefined();
+    expect(ov.adaptive_return_other_max).toBeUndefined();
+    expect(ov.adaptive_return_min_keep).toBeUndefined();
   });
 });
 
@@ -540,5 +587,39 @@ describe('v0.40.4 — graph_signals knob', () => {
     const attr = attributeKnob('graph_signals', input, resolved);
     expect(attr.source).toBe('mode');
     expect(attr.value).toBe(true);
+  });
+});
+
+describe('A1 — adaptive_return knob', () => {
+  test('default per mode stays OFF with DEFAULT_ADAPTIVE_RETURN caps', () => {
+    for (const m of SEARCH_MODES) {
+      const resolved = resolveSearchMode({ mode: m });
+      expect(resolved.adaptive_return).toBe(false);
+      expect(resolved.adaptive_return_entity_max).toBe(2);
+      expect(resolved.adaptive_return_other_max).toBe(6);
+      expect(resolved.adaptive_return_min_keep).toBe(1);
+    }
+  });
+
+  test('config can enable adaptive_return for a mode', () => {
+    const ov = loadOverridesFromConfig({ 'search.adaptive_return': '1' });
+    const resolved = resolveSearchMode({ mode: 'balanced', overrides: ov });
+    expect(resolved.adaptive_return).toBe(true);
+  });
+
+  test('per-call adaptive_return wins over config and bundle', () => {
+    const resolved = resolveSearchMode({
+      mode: 'balanced',
+      overrides: { adaptive_return: true },
+      perCall: { adaptive_return: false },
+    });
+    expect(resolved.adaptive_return).toBe(false);
+  });
+
+  test('SEARCH_MODE_CONFIG_KEYS includes adaptive_return keys', () => {
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.adaptive_return');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.adaptive_return_entity_max');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.adaptive_return_other_max');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.adaptive_return_min_keep');
   });
 });

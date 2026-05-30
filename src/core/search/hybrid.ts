@@ -15,10 +15,9 @@ import type { SearchResult, SearchOpts, HybridSearchMeta } from '../types.ts';
 import { embed, embedQuery } from '../embedding.ts';
 import { resolveEmbeddingColumn, isCacheSafe } from './embedding-column.ts';
 import {
-  resolveAdaptiveReturn,
   applyAdaptiveReturn,
-  adaptiveReturnFromConfig,
-  adaptiveReturnEnabled,
+  adaptiveReturnToPerCall,
+  type AdaptiveReturnConfig,
   type AdaptiveReturnDecision,
 } from './return-policy.ts';
 import { loadConfigWithEngine } from '../config.ts';
@@ -663,6 +662,7 @@ export async function hybridSearch(
       // override wins over mode bundle. Without this thread the eval gate
       // would be a no-op (both branches resolve to the same mode default).
       graph_signals: opts?.graph_signals,
+      ...adaptiveReturnToPerCall(opts?.adaptiveReturn),
     },
   });
 
@@ -1238,10 +1238,12 @@ export async function hybridSearch(
   // set is incoherent, so paginated calls fall through to the fixed limit.
   // Runs on the alias-hopped set so an alias-injected page (top-of-organic)
   // survives the trim.
-  const adaptiveCfg = resolveAdaptiveReturn(
-    opts?.adaptiveReturn,
-    adaptiveReturnFromConfig(cfgForColumn as Record<string, unknown> | null),
-  );
+  const adaptiveCfg: AdaptiveReturnConfig = {
+    enabled: resolvedMode.adaptive_return,
+    entityMax: resolvedMode.adaptive_return_entity_max,
+    otherMax: resolvedMode.adaptive_return_other_max,
+    minKeep: resolvedMode.adaptive_return_min_keep,
+  };
   let returnPool = aliasHopped;
   let adaptiveDecision: AdaptiveReturnDecision | undefined;
   if (adaptiveCfg.enabled && offset === 0) {
@@ -1328,6 +1330,7 @@ export async function hybridSearchCached(
       // override would write to one cache row but read from a different
       // one on the next call.
       graph_signals: opts?.graph_signals,
+      ...adaptiveReturnToPerCall(opts?.adaptiveReturn),
     },
   });
   // v0.36 (D8 / CDX-2 + codex /ship #4): resolve column for the cache
@@ -1366,21 +1369,14 @@ export async function hybridSearchCached(
   // Skip cache entirely when the request asks for two-pass walks, has
   // a non-default embedding column (per-call or via config default —
   // D8 closes the silent-corruption bug class), or near-symbol mode
-  // (structural state that the cache can't safely express).
-  // v0.42 — when adaptive return-sizing is on, skip the cache: a gated
-  // (trimmed) result set must not be served to a gate-off lookup, and vice
-  // versa. Folding the gate params into knobsHash is the v0.42+ follow-up
-  // (TODO) that lets adaptive-on calls cache safely; until then, skip.
-  const adaptiveReturnOn = adaptiveReturnEnabled(
-    opts?.adaptiveReturn,
-    cfgCached as unknown as Record<string, unknown> | null,
-  );
+  // (structural state that the cache can't safely express). Adaptive
+  // return-sizing is cache-safe via knobsHash v=8 because the gated
+  // param set is part of the cache key.
   const skipCache =
     !cache.isEnabled() ||
     (opts?.walkDepth ?? 0) > 0 ||
     Boolean(opts?.nearSymbol) ||
-    isNonDefaultColumn ||
-    adaptiveReturnOn;
+    isNonDefaultColumn;
 
   let cacheStatus: 'hit' | 'miss' | 'disabled' = skipCache ? 'disabled' : 'miss';
   let cacheSimilarity: number | undefined;

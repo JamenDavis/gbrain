@@ -15,9 +15,8 @@
  * cliff-cutting just adds noise. So the mechanism is a cap, with intent as the
  * (admittedly coarse) prior on how many answers the query wants.
  *
- * Default OFF. Cache-safe via a skip in hybridSearchCached when enabled (the
- * trimmed set must not be served to a gate-off lookup); folding the params into
- * KNOBS_HASH is a v0.42+ follow-up before any mode-default flip.
+ * Default OFF. Cache-safe when threaded through the mode resolver because the
+ * adaptive params participate in knobsHash.
  *
  * Pure + dependency-light so it unit-tests in isolation.
  */
@@ -58,6 +57,23 @@ export interface AdaptiveReturnDecision {
 
 /** Per-call SearchOpts shape: `true`/`false` toggles, or a partial override. */
 export type AdaptiveReturnInput = boolean | Partial<AdaptiveReturnConfig> | undefined;
+
+export function adaptiveReturnToPerCall(input: AdaptiveReturnInput): {
+  adaptive_return?: boolean;
+  adaptive_return_entity_max?: number;
+  adaptive_return_other_max?: number;
+  adaptive_return_min_keep?: number;
+} {
+  if (input === undefined) return {};
+  if (input === true) return { adaptive_return: true };
+  if (input === false) return { adaptive_return: false };
+  const out: { adaptive_return?: boolean; adaptive_return_entity_max?: number; adaptive_return_other_max?: number; adaptive_return_min_keep?: number } = {};
+  if (input.enabled !== undefined) out.adaptive_return = input.enabled;
+  if (input.entityMax !== undefined) out.adaptive_return_entity_max = input.entityMax;
+  if (input.otherMax !== undefined) out.adaptive_return_other_max = input.otherMax;
+  if (input.minKeep !== undefined) out.adaptive_return_min_keep = input.minKeep;
+  return out;
+}
 
 function clampInt(v: unknown, fallback: number, min: number): number {
   const n = typeof v === 'number' ? Math.floor(v) : Number.NaN;

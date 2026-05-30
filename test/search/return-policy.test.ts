@@ -9,6 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   DEFAULT_ADAPTIVE_RETURN,
   adaptiveReturnFromConfig,
+  adaptiveReturnToPerCall,
   resolveAdaptiveReturn,
   adaptiveReturnEnabled,
   applyAdaptiveReturn,
@@ -77,6 +78,34 @@ describe('adaptiveReturnEnabled', () => {
   });
   test('false by default', () => {
     expect(adaptiveReturnEnabled(undefined, null)).toBe(false);
+  });
+});
+
+describe('adaptiveReturnToPerCall', () => {
+  test('undefined maps to no per-call overrides', () => {
+    expect(adaptiveReturnToPerCall(undefined)).toEqual({});
+  });
+  test('boolean inputs map to the flat mode knob', () => {
+    expect(adaptiveReturnToPerCall(true)).toEqual({ adaptive_return: true });
+    expect(adaptiveReturnToPerCall(false)).toEqual({ adaptive_return: false });
+  });
+  test('partial config maps to flat mode override fields', () => {
+    expect(adaptiveReturnToPerCall({
+      enabled: true,
+      entityMax: 3,
+      otherMax: 8,
+      minKeep: 2,
+    })).toEqual({
+      adaptive_return: true,
+      adaptive_return_entity_max: 3,
+      adaptive_return_other_max: 8,
+      adaptive_return_min_keep: 2,
+    });
+  });
+  test('omitted partial fields stay omitted', () => {
+    expect(adaptiveReturnToPerCall({ entityMax: 1 })).toEqual({
+      adaptive_return_entity_max: 1,
+    });
   });
 });
 

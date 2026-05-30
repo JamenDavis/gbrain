@@ -18,7 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { PGLiteEngine } from '../src/core/pglite-engine.ts';
 import { SemanticQueryCache, cacheRowId } from '../src/core/search/query-cache.ts';
 import type { SearchResult } from '../src/core/types.ts';
-import { knobsHash, resolveSearchMode } from '../src/core/search/mode.ts';
+import { KNOBS_HASH_VERSION, knobsHash, resolveSearchMode } from '../src/core/search/mode.ts';
 import { configureGateway, resetGateway } from '../src/core/ai/gateway.ts';
 
 let engine: PGLiteEngine;
@@ -26,6 +26,8 @@ let engine: PGLiteEngine;
 const conservativeHash = knobsHash(resolveSearchMode({ mode: 'conservative' }));
 const balancedHash = knobsHash(resolveSearchMode({ mode: 'balanced' }));
 const tokenmaxHash = knobsHash(resolveSearchMode({ mode: 'tokenmax' }));
+const adaptiveOffHash = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { adaptive_return: false } }));
+const adaptiveOnHash = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { adaptive_return: true } }));
 
 beforeAll(async () => {
   // v0.36.2.0: DEFAULT_EMBEDDING_DIMENSIONS flipped to 1280 (ZE Matryoshka).
@@ -105,6 +107,11 @@ describe('cacheRowId is bifurcated by knobsHash', () => {
     expect(conservativeHash).not.toBe(balancedHash);
     expect(balancedHash).not.toBe(tokenmaxHash);
     expect(conservativeHash).not.toBe(tokenmaxHash);
+  });
+
+  test('A1 adaptive return knobs split cache keys under v=8', () => {
+    expect(KNOBS_HASH_VERSION).toBe(8);
+    expect(adaptiveOffHash).not.toBe(adaptiveOnHash);
   });
 });
 
@@ -228,5 +235,22 @@ describe('SemanticQueryCache cross-mode isolation (CDX-4 hotfix)', () => {
     // Conservative-hash lookup misses (the no-mode row had empty hash).
     const conservativeHit = await cache.lookup(emb, { knobsHash: conservativeHash });
     expect(conservativeHit.hit).toBe(false);
+  });
+
+  test('A1 adaptive-on write does NOT contaminate adaptive-off lookup', async () => {
+    const cache = new SemanticQueryCache(engine);
+    const emb = makeEmbedding(6);
+
+    await cache.store('q', emb, makeResults('adaptive-on', 2), {
+      vector_enabled: true, detail_resolved: null, expansion_applied: false,
+    }, { knobsHash: adaptiveOnHash });
+
+    const offHit = await cache.lookup(emb, { knobsHash: adaptiveOffHash });
+    expect(offHit.hit).toBe(false);
+
+    const onHit = await cache.lookup(emb, { knobsHash: adaptiveOnHash });
+    expect(onHit.hit).toBe(true);
+    expect(onHit.results?.length).toBe(2);
+    expect(onHit.results?.[0].slug).toBe('adaptive-on/result-0');
   });
 });

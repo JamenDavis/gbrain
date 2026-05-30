@@ -68,6 +68,10 @@ const KNOB_DESCRIPTIONS: Record<keyof ModeBundle, string> = {
   // v0.40.3.0 contextual retrieval
   contextual_retrieval: 'CR tier (none|title|per_chunk_synopsis) — wraps chunks at embed time',
   contextual_retrieval_disabled: 'Soft kill switch — neutralizes CR wrapping for queries + new embeds',
+  adaptive_return: 'Adaptive return-sizing on/off',
+  adaptive_return_entity_max: 'Adaptive return cap for entity intent',
+  adaptive_return_other_max: 'Adaptive return cap for non-entity intent',
+  adaptive_return_min_keep: 'Adaptive return minimum kept results',
 };
 
 interface SearchModesReport {
