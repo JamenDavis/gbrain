@@ -47,7 +47,7 @@ import { normalizeWeightForStorage } from './takes-fence.ts';
 import { GBrainError, PAGE_SORT_SQL } from './types.ts';
 import { computeAnomaliesFromBuckets } from './cycle/anomaly.ts';
 import { resolveBoostMap, resolveHardExcludes } from './search/source-boost.ts';
-import { buildSourceFactorCase, buildHardExcludeClause, buildVisibilityClause, buildRecencyComponentSql, buildBestPerPagePoolCte } from './search/sql-ranking.ts';
+import { buildSourceFactorCase, buildHardExcludeClause, buildVisibilityClause, buildRecencyComponentSql, buildBestPerPagePoolCte, dedupeSafeSearchInnerLimit } from './search/sql-ranking.ts';
 import {
   normalizeEngineColumn,
   buildVectorCastFragment,
@@ -1415,8 +1415,8 @@ export class PGLiteEngine implements BrainEngine {
       console.warn(`[gbrain] Warning: search limit clamped from ${opts.limit} to ${MAX_SEARCH_LIMIT}`);
     }
 
-    // Fetch 3x to give dedup headroom, then page-dedup + re-limit.
-    const innerLimit = Math.min(limit * 3, MAX_SEARCH_LIMIT * 3);
+    // Fetch bounded headroom for chunk-to-page dedup, then page-dedup + re-limit.
+    const innerLimit = dedupeSafeSearchInnerLimit(limit, offset);
 
     // Source-aware ranking (v0.22): see postgres-engine.ts for rationale.
     const boostMap = resolveBoostMap();
@@ -1742,8 +1742,9 @@ export class PGLiteEngine implements BrainEngine {
 
     // Two-stage CTE (v0.22): pure-distance ORDER BY in inner CTE preserves
     // HNSW; outer SELECT re-ranks by raw_score * source_factor over the
-    // narrow candidate pool. innerLimit scales with offset to preserve the
-    // pagination contract. See postgres-engine.ts searchVector for rationale.
+    // narrow candidate pool. innerLimit scales with the requested page window
+    // before page pooling so dense pages cannot consume the whole budget.
+    // See postgres-engine.ts searchVector for rationale.
     const boostMap = resolveBoostMap();
     // Outer SELECT references the aliased CTE column. Aliasing the CTE as `hc`
     // disambiguates the correlated subquery (`te.page_id = hc.page_id`) from
@@ -1757,7 +1758,7 @@ export class PGLiteEngine implements BrainEngine {
     const sourceFactorCaseOnSlug = buildSourceFactorCase('slug', boostMap, opts?.detail);
     const hardExcludePrefixes = resolveHardExcludes(opts?.exclude_slug_prefixes, opts?.include_slug_prefixes);
     const hardExcludeClause = buildHardExcludeClause('p.slug', hardExcludePrefixes);
-    const innerLimit = offset + Math.max(limit * 5, 100);
+    const innerLimit = dedupeSafeSearchInnerLimit(limit, offset);
 
     const params: unknown[] = [vecStr, innerLimit, limit, offset];
     let extraFilter = '';

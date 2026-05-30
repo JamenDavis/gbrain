@@ -133,6 +133,22 @@ export function buildVisibilityClause(pageAlias: string, sourceAlias: string): s
 // Per-page max-pool (T1 / D7) — single source of truth
 // ============================================================
 
+const SEARCH_INNER_MIN = 100;
+const SEARCH_PAGE_FANOUT = 25;
+const SEARCH_INNER_HARD_CAP = 5_000;
+
+/**
+ * Candidate budget for search paths that rank chunks first, then pool to pages.
+ * The hard cap keeps worst-case work bounded to 5,000 chunk rows while preserving
+ * the vector path's `ORDER BY embedding <=> query LIMIT N` HNSW access pattern.
+ */
+export function dedupeSafeSearchInnerLimit(limit: number, offset: number): number {
+  return Math.min(
+    Math.max(SEARCH_INNER_MIN, (offset + limit) * SEARCH_PAGE_FANOUT),
+    SEARCH_INNER_HARD_CAP,
+  );
+}
+
 /**
  * Build the `best_per_page` pooling CTE: collapse a chunk-grain candidate set
  * to ONE row per page — the page's highest-scoring chunk.

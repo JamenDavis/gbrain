@@ -55,7 +55,7 @@ import { ConnectionManager } from './connection-manager.ts';
 import { logConnectionEvent } from './connection-audit.ts';
 import { validateSlug, contentHash, rowToPage, rowToChunk, rowToSearchResult, parseEmbedding, tryParseEmbedding, takeRowToTake, isUndefinedTableError, warnOncePerProcess } from './utils.ts';
 import { resolveBoostMap, resolveHardExcludes } from './search/source-boost.ts';
-import { buildSourceFactorCase, buildHardExcludeClause, buildVisibilityClause, buildRecencyComponentSql, buildBestPerPagePoolCte } from './search/sql-ranking.ts';
+import { buildSourceFactorCase, buildHardExcludeClause, buildVisibilityClause, buildRecencyComponentSql, buildBestPerPagePoolCte, dedupeSafeSearchInnerLimit } from './search/sql-ranking.ts';
 import { DEFAULT_EMBEDDING_MODEL, DEFAULT_EMBEDDING_DIMENSIONS } from './ai/defaults.ts';
 import { DELETE_BATCH_SIZE } from './engine-constants.ts';
 
@@ -1437,10 +1437,9 @@ export class PostgresEngine implements BrainEngine {
     }
 
     const detailLow = opts?.detail === 'low';
-    // Fetch headroom for dedup: if we only fetch `limit` chunks, a cluster of
-    // co-occurring terms in one page can eat the entire result set and we'd
-    // ship < limit pages. 3x gives dedup enough to pick top N distinct pages.
-    const innerLimit = Math.min(limit * 3, MAX_SEARCH_LIMIT * 3);
+    // Fetch bounded headroom for dedup: a cluster of matching chunks in one
+    // page can otherwise eat the entire candidate set before page pooling.
+    const innerLimit = dedupeSafeSearchInnerLimit(limit, offset);
 
     // Source-aware ranking (v0.22): boost curated content (originals/,
     // concepts/, writing/) and dampen bulk content (chat/, daily/, media/x/)
@@ -1717,13 +1716,13 @@ export class PostgresEngine implements BrainEngine {
     // ~10ms with HNSW). Outer SELECT re-ranks the candidate pool by
     // raw_score * source_factor.
     //
-    // innerLimit scales with offset to preserve the pagination contract:
-    // a fixed cap of 100 would silently empty offset > 100.
+    // innerLimit scales with the requested page window before page pooling:
+    // dense pages can otherwise consume the whole candidate budget.
     const boostMap = resolveBoostMap();
     const sourceFactorCaseOnSlug = buildSourceFactorCase('slug', boostMap, opts?.detail);
     const hardExcludePrefixes = resolveHardExcludes(opts?.exclude_slug_prefixes, opts?.include_slug_prefixes);
     const hardExcludeClause = buildHardExcludeClause('p.slug', hardExcludePrefixes);
-    const innerLimit = offset + Math.max(limit * 5, 100);
+    const innerLimit = dedupeSafeSearchInnerLimit(limit, offset);
 
     const params: unknown[] = [vecStr];
     let typeClause = '';
