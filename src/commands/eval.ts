@@ -66,6 +66,10 @@ export async function runEvalCommand(engine: BrainEngine, args: string[]): Promi
     const { runEvalRetrievalQuality } = await import('./eval-retrieval-quality.ts');
     return runEvalRetrievalQuality(engine, args.slice(1));
   }
+  if (sub === 'sweep') {
+    const { runEvalSweep } = await import('./eval-sweep.ts');
+    return runEvalSweep(engine, args.slice(1));
+  }
   if (sub === 'brainstorm') {
     // v0.37.0 (D3 + codex r2 #11) — three-axis evaluation gate for the
     // brainstorm + LSD wave. Engine connected (calls hybridSearch +

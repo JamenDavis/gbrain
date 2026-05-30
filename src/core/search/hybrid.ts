@@ -31,7 +31,7 @@ import { expandAnchors, hydrateChunks } from './two-pass.ts';
 import { enforceTokenBudget } from './token-budget.ts';
 import { recordSearchTelemetry } from './telemetry.ts';
 import type { QueryIntent } from './query-intent.ts';
-import type { ResolvedSearchKnobs } from './mode.ts';
+import type { ResolvedSearchKnobs, SearchPerCallOpts } from './mode.ts';
 import {
   weightsForIntent,
   effectiveRrfK,
@@ -669,6 +669,9 @@ export interface HybridSearchOpts extends SearchOpts {
    * row; everyone else leaves it undefined and pays no cost.
    */
   onMeta?: (meta: HybridSearchMeta) => void;
+  /** B1c - per-call knob overrides for the eval sweep. Spread into the mode
+   *  resolver's perCall (wins over explicit fields). Sweep-only; default unset. */
+  searchKnobOverrides?: SearchPerCallOpts;
 }
 
 export async function hybridSearch(
@@ -709,6 +712,7 @@ export async function hybridSearch(
       graph_signals: opts?.graph_signals,
       rrf_k: opts?.rrfK,
       ...adaptiveReturnToPerCall(opts?.adaptiveReturn),
+      ...(opts?.searchKnobOverrides ?? {}),
     },
   });
 
@@ -1393,6 +1397,7 @@ export async function hybridSearchCached(
       graph_signals: opts?.graph_signals,
       rrf_k: opts?.rrfK,
       ...adaptiveReturnToPerCall(opts?.adaptiveReturn),
+      ...(opts?.searchKnobOverrides ?? {}),
     },
   });
   // v0.36 (D8 / CDX-2 + codex /ship #4): resolve column for the cache
