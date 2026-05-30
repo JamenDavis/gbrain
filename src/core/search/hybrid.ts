@@ -30,10 +30,13 @@ import { stampEvidence } from './evidence.ts';
 import { expandAnchors, hydrateChunks } from './two-pass.ts';
 import { enforceTokenBudget } from './token-budget.ts';
 import { recordSearchTelemetry } from './telemetry.ts';
+import type { QueryIntent } from './query-intent.ts';
+import type { ResolvedSearchKnobs } from './mode.ts';
 import {
   weightsForIntent,
   effectiveRrfK,
   applyExactMatchBoost,
+  type IntentWeights,
 } from './intent-weights.ts';
 import {
   SemanticQueryCache,
@@ -53,6 +56,36 @@ function trackCacheWrite(promise: Promise<unknown>): void {
   pendingCacheWrites.add(promise);
   promise.finally(() => pendingCacheWrites.delete(promise)).catch(() => { /* swallow */ });
 }
+
+export function resolveIntentWeights(rm: ResolvedSearchKnobs, intent: QueryIntent): IntentWeights {
+  const base = weightsForIntent(intent);
+  switch (intent) {
+    case 'entity':
+      return {
+        keywordWeight: rm.intent_entity_keyword_weight,
+        vectorWeight: rm.intent_entity_vector_weight,
+        exactMatchBoost: rm.intent_entity_exact_match_boost,
+        suggestedRecency: base.suggestedRecency,
+      };
+    case 'temporal':
+      return {
+        keywordWeight: rm.intent_temporal_keyword_weight,
+        vectorWeight: rm.intent_temporal_vector_weight,
+        exactMatchBoost: rm.intent_temporal_exact_match_boost,
+        suggestedRecency: base.suggestedRecency,
+      };
+    case 'event':
+      return {
+        keywordWeight: rm.intent_event_keyword_weight,
+        vectorWeight: rm.intent_event_vector_weight,
+        exactMatchBoost: rm.intent_event_exact_match_boost,
+        suggestedRecency: base.suggestedRecency,
+      };
+    default:
+      return base;
+  }
+}
+
 /**
  * Backlink boost coefficient. Score is multiplied by (1 + BACKLINK_BOOST_COEF * log(1 + count)).
  * - 0 backlinks: factor = 1.0 (no boost).
@@ -312,6 +345,9 @@ export interface PostFusionOpts {
    * boosts. Resolved from ModeBundle.graph_signals by the caller.
    */
   graphSignalsEnabled?: boolean;
+  graphAdjacencyBoost?: number;
+  graphCrossSourceBoost?: number;
+  graphSessionDemote?: number;
   /**
    * v0.40.4 — observability sink for graph-signal fire counts. Threaded
    * through hybridSearch.onMeta so eval-capture sees per-query metrics.
@@ -435,6 +471,9 @@ export async function runPostFusionStages(
       await applyGraphSignals(results, engine, {
         enabled: true,
         floorThreshold,
+        adjacencyBoost: opts.graphAdjacencyBoost,
+        crossSourceBoost: opts.graphCrossSourceBoost,
+        sessionDemote: opts.graphSessionDemote,
         onMeta: opts.onGraphMeta,
         onScoreDistribution: opts.onScoreDistribution,
       });
@@ -698,7 +737,7 @@ export async function hybridSearch(
   const suggestions = classifyQuery(query);
   const intentWeightingOn = resolvedMode.intentWeighting;
   const intentWeights = intentWeightingOn
-    ? weightsForIntent(suggestions.intent)
+    ? resolveIntentWeights(resolvedMode, suggestions.intent)
     : weightsForIntent('general');
 
   // Auto-detect detail level from query intent when caller doesn't specify
@@ -830,6 +869,9 @@ export async function hybridSearch(
     // Without this thread, the entire graph-signals wave is dead code —
     // codex outside-voice caught the missing wire pre-merge.
     graphSignalsEnabled: resolvedMode.graph_signals,
+    graphAdjacencyBoost: resolvedMode.graph_adjacency_boost,
+    graphCrossSourceBoost: resolvedMode.graph_cross_source_boost,
+    graphSessionDemote: resolvedMode.graph_session_demote,
     // T2 — title-phrase boost threaded from resolved mode (`title_boost`).
     // The raw query drives the matcher; default factor when the knob is unset.
     query,

@@ -14,7 +14,9 @@ import {
   effectiveRrfK,
   applyExactMatchBoost,
 } from '../src/core/search/intent-weights.ts';
+import { resolveIntentWeights } from '../src/core/search/hybrid.ts';
 import type { SearchResult } from '../src/core/types.ts';
+import type { ResolvedSearchKnobs } from '../src/core/search/mode.ts';
 
 function makeResult(overrides: Partial<SearchResult> = {}): SearchResult {
   return {
@@ -57,6 +59,56 @@ describe('weightsForIntent', () => {
     const w = weightsForIntent('event');
     expect(w.keywordWeight).toBeGreaterThan(1.0);
     expect(w.suggestedRecency).toBe('on');
+  });
+});
+
+describe('resolveIntentWeights', () => {
+  const resolvedMode = {
+    intent_entity_keyword_weight: 1.15,
+    intent_entity_vector_weight: 1.0,
+    intent_entity_exact_match_boost: 1.25,
+    intent_temporal_keyword_weight: 1.0,
+    intent_temporal_vector_weight: 1.0,
+    intent_temporal_exact_match_boost: 1.0,
+    intent_event_keyword_weight: 1.20,
+    intent_event_vector_weight: 0.95,
+    intent_event_exact_match_boost: 1.10,
+  } as ResolvedSearchKnobs;
+
+  test('entity uses resolved magnitudes and static suggestedRecency', () => {
+    expect(resolveIntentWeights(resolvedMode, 'entity')).toEqual({
+      keywordWeight: 1.15,
+      vectorWeight: 1.0,
+      exactMatchBoost: 1.25,
+      suggestedRecency: null,
+    });
+  });
+
+  test('temporal uses resolved magnitudes and static suggestedRecency', () => {
+    expect(resolveIntentWeights(resolvedMode, 'temporal')).toEqual({
+      keywordWeight: 1.0,
+      vectorWeight: 1.0,
+      exactMatchBoost: 1.0,
+      suggestedRecency: 'on',
+    });
+  });
+
+  test('event uses resolved magnitudes and static suggestedRecency', () => {
+    expect(resolveIntentWeights(resolvedMode, 'event')).toEqual({
+      keywordWeight: 1.20,
+      vectorWeight: 0.95,
+      exactMatchBoost: 1.10,
+      suggestedRecency: 'on',
+    });
+  });
+
+  test('general remains the identity baseline', () => {
+    expect(resolveIntentWeights(resolvedMode, 'general')).toEqual({
+      keywordWeight: 1.0,
+      vectorWeight: 1.0,
+      exactMatchBoost: 1.0,
+      suggestedRecency: null,
+    });
   });
 });
 

@@ -214,6 +214,31 @@ export interface ModeBundle {
    */
   graph_signals: boolean;
 
+  /** Entity intent keyword rank multiplier (= INTENT_WEIGHTS.entity.keywordWeight). */
+  intent_entity_keyword_weight: number;
+  /** Entity intent vector rank multiplier (= INTENT_WEIGHTS.entity.vectorWeight). */
+  intent_entity_vector_weight: number;
+  /** Entity intent exact-match multiplier (= INTENT_WEIGHTS.entity.exactMatchBoost). */
+  intent_entity_exact_match_boost: number;
+  /** Temporal intent keyword rank multiplier (= INTENT_WEIGHTS.temporal.keywordWeight). */
+  intent_temporal_keyword_weight: number;
+  /** Temporal intent vector rank multiplier (= INTENT_WEIGHTS.temporal.vectorWeight). */
+  intent_temporal_vector_weight: number;
+  /** Temporal intent exact-match multiplier (= INTENT_WEIGHTS.temporal.exactMatchBoost). */
+  intent_temporal_exact_match_boost: number;
+  /** Event intent keyword rank multiplier (= INTENT_WEIGHTS.event.keywordWeight). */
+  intent_event_keyword_weight: number;
+  /** Event intent vector rank multiplier (= INTENT_WEIGHTS.event.vectorWeight). */
+  intent_event_vector_weight: number;
+  /** Event intent exact-match multiplier (= INTENT_WEIGHTS.event.exactMatchBoost). */
+  intent_event_exact_match_boost: number;
+  /** Graph adjacency multiplier (= ADJACENCY_BOOST). */
+  graph_adjacency_boost: number;
+  /** Graph cross-source multiplier (= CROSS_SOURCE_BOOST). */
+  graph_cross_source_boost: number;
+  /** Graph session demote factor (= SESSION_DEMOTE). */
+  graph_session_demote: number;
+
   /**
    * B1a/v0.42 — promoted from module consts to tunable knobs for the eval
    * sweep; defaults preserve current behavior exactly.
@@ -307,6 +332,18 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // matches the "minimize per-query overhead" posture). Signal still
     // useful for power users via per-call SearchOpts.graph_signals = true.
     graph_signals: false,
+    intent_entity_keyword_weight: 1.15, // = INTENT_WEIGHTS.entity.keywordWeight
+    intent_entity_vector_weight: 1.0, // = INTENT_WEIGHTS.entity.vectorWeight
+    intent_entity_exact_match_boost: 1.25, // = INTENT_WEIGHTS.entity.exactMatchBoost
+    intent_temporal_keyword_weight: 1.0, // = INTENT_WEIGHTS.temporal.keywordWeight
+    intent_temporal_vector_weight: 1.0, // = INTENT_WEIGHTS.temporal.vectorWeight
+    intent_temporal_exact_match_boost: 1.0, // = INTENT_WEIGHTS.temporal.exactMatchBoost
+    intent_event_keyword_weight: 1.20, // = INTENT_WEIGHTS.event.keywordWeight
+    intent_event_vector_weight: 0.95, // = INTENT_WEIGHTS.event.vectorWeight
+    intent_event_exact_match_boost: 1.10, // = INTENT_WEIGHTS.event.exactMatchBoost
+    graph_adjacency_boost: 1.05, // = ADJACENCY_BOOST
+    graph_cross_source_boost: 1.10, // = CROSS_SOURCE_BOOST
+    graph_session_demote: 0.95, // = SESSION_DEMOTE
     // B1a/v0.42 — promoted hybrid ranking defaults; identical across modes.
     rrf_k: 60, // = hybrid.ts RRF_K (inlined to keep mode.ts decoupled from hybrid.ts)
     compiled_truth_boost: 2.0,
@@ -364,6 +401,18 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // (1.05/1.10/0.95) with floor-gate inheritance keep regression risk
     // bounded. Opt out with `gbrain config set search.graph_signals false`.
     graph_signals: true,
+    intent_entity_keyword_weight: 1.15, // = INTENT_WEIGHTS.entity.keywordWeight
+    intent_entity_vector_weight: 1.0, // = INTENT_WEIGHTS.entity.vectorWeight
+    intent_entity_exact_match_boost: 1.25, // = INTENT_WEIGHTS.entity.exactMatchBoost
+    intent_temporal_keyword_weight: 1.0, // = INTENT_WEIGHTS.temporal.keywordWeight
+    intent_temporal_vector_weight: 1.0, // = INTENT_WEIGHTS.temporal.vectorWeight
+    intent_temporal_exact_match_boost: 1.0, // = INTENT_WEIGHTS.temporal.exactMatchBoost
+    intent_event_keyword_weight: 1.20, // = INTENT_WEIGHTS.event.keywordWeight
+    intent_event_vector_weight: 0.95, // = INTENT_WEIGHTS.event.vectorWeight
+    intent_event_exact_match_boost: 1.10, // = INTENT_WEIGHTS.event.exactMatchBoost
+    graph_adjacency_boost: 1.05, // = ADJACENCY_BOOST
+    graph_cross_source_boost: 1.10, // = CROSS_SOURCE_BOOST
+    graph_session_demote: 0.95, // = SESSION_DEMOTE
     // B1a/v0.42 — promoted hybrid ranking defaults; identical across modes.
     rrf_k: 60, // = hybrid.ts RRF_K (inlined to keep mode.ts decoupled from hybrid.ts)
     compiled_truth_boost: 2.0,
@@ -417,6 +466,18 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // rationale as balanced. The score-distribution probe collects data
     // for T-todo-2 magnitude calibration wave.
     graph_signals: true,
+    intent_entity_keyword_weight: 1.15, // = INTENT_WEIGHTS.entity.keywordWeight
+    intent_entity_vector_weight: 1.0, // = INTENT_WEIGHTS.entity.vectorWeight
+    intent_entity_exact_match_boost: 1.25, // = INTENT_WEIGHTS.entity.exactMatchBoost
+    intent_temporal_keyword_weight: 1.0, // = INTENT_WEIGHTS.temporal.keywordWeight
+    intent_temporal_vector_weight: 1.0, // = INTENT_WEIGHTS.temporal.vectorWeight
+    intent_temporal_exact_match_boost: 1.0, // = INTENT_WEIGHTS.temporal.exactMatchBoost
+    intent_event_keyword_weight: 1.20, // = INTENT_WEIGHTS.event.keywordWeight
+    intent_event_vector_weight: 0.95, // = INTENT_WEIGHTS.event.vectorWeight
+    intent_event_exact_match_boost: 1.10, // = INTENT_WEIGHTS.event.exactMatchBoost
+    graph_adjacency_boost: 1.05, // = ADJACENCY_BOOST
+    graph_cross_source_boost: 1.10, // = CROSS_SOURCE_BOOST
+    graph_session_demote: 0.95, // = SESSION_DEMOTE
     // B1a/v0.42 — promoted hybrid ranking defaults; identical across modes.
     rrf_k: 60, // = hybrid.ts RRF_K (inlined to keep mode.ts decoupled from hybrid.ts)
     compiled_truth_boost: 2.0,
@@ -479,6 +540,18 @@ export interface SearchKeyOverrides {
   cross_modal_llm_intent?: boolean;
   // v0.40.4 — graph_signals override (boolean).
   graph_signals?: boolean;
+  intent_entity_keyword_weight?: number;
+  intent_entity_vector_weight?: number;
+  intent_entity_exact_match_boost?: number;
+  intent_temporal_keyword_weight?: number;
+  intent_temporal_vector_weight?: number;
+  intent_temporal_exact_match_boost?: number;
+  intent_event_keyword_weight?: number;
+  intent_event_vector_weight?: number;
+  intent_event_exact_match_boost?: number;
+  graph_adjacency_boost?: number;
+  graph_cross_source_boost?: number;
+  graph_session_demote?: number;
   // B1a/v0.42 — promoted hybrid ranking knobs.
   rrf_k?: number;
   compiled_truth_boost?: number;
@@ -531,6 +604,18 @@ export interface SearchPerCallOpts {
   cross_modal_llm_intent?: boolean;
   // v0.40.4 — graph_signals per-call override (boolean).
   graph_signals?: boolean;
+  intent_entity_keyword_weight?: number;
+  intent_entity_vector_weight?: number;
+  intent_entity_exact_match_boost?: number;
+  intent_temporal_keyword_weight?: number;
+  intent_temporal_vector_weight?: number;
+  intent_temporal_exact_match_boost?: number;
+  intent_event_keyword_weight?: number;
+  intent_event_vector_weight?: number;
+  intent_event_exact_match_boost?: number;
+  graph_adjacency_boost?: number;
+  graph_cross_source_boost?: number;
+  graph_session_demote?: number;
   // B1a/v0.42 — promoted hybrid ranking per-call overrides.
   rrf_k?: number;
   compiled_truth_boost?: number;
@@ -632,6 +717,18 @@ export function resolveSearchMode(input: ResolveSearchModeInput): ResolvedSearch
     cross_modal_llm_intent: pick('cross_modal_llm_intent'),
     // v0.40.4
     graph_signals: pick('graph_signals'),
+    intent_entity_keyword_weight: pick('intent_entity_keyword_weight'),
+    intent_entity_vector_weight: pick('intent_entity_vector_weight'),
+    intent_entity_exact_match_boost: pick('intent_entity_exact_match_boost'),
+    intent_temporal_keyword_weight: pick('intent_temporal_keyword_weight'),
+    intent_temporal_vector_weight: pick('intent_temporal_vector_weight'),
+    intent_temporal_exact_match_boost: pick('intent_temporal_exact_match_boost'),
+    intent_event_keyword_weight: pick('intent_event_keyword_weight'),
+    intent_event_vector_weight: pick('intent_event_vector_weight'),
+    intent_event_exact_match_boost: pick('intent_event_exact_match_boost'),
+    graph_adjacency_boost: pick('graph_adjacency_boost'),
+    graph_cross_source_boost: pick('graph_cross_source_boost'),
+    graph_session_demote: pick('graph_session_demote'),
     // B1a/v0.42 — promoted hybrid ranking knobs.
     rrf_k: pick('rrf_k'),
     compiled_truth_boost: pick('compiled_truth_boost'),
@@ -851,6 +948,18 @@ export function knobsHash(
     `ahpb=${knobs.alias_hop_present_boost.toFixed(4)}`,
     `cbrw=${knobs.cosine_blend_rrf_weight.toFixed(4)}`,
     `cbcw=${knobs.cosine_blend_cosine_weight.toFixed(4)}`,
+    `iwek=${knobs.intent_entity_keyword_weight.toFixed(4)}`,
+    `iwev=${knobs.intent_entity_vector_weight.toFixed(4)}`,
+    `iwee=${knobs.intent_entity_exact_match_boost.toFixed(4)}`,
+    `iwtk=${knobs.intent_temporal_keyword_weight.toFixed(4)}`,
+    `iwtv=${knobs.intent_temporal_vector_weight.toFixed(4)}`,
+    `iwte=${knobs.intent_temporal_exact_match_boost.toFixed(4)}`,
+    `iwxk=${knobs.intent_event_keyword_weight.toFixed(4)}`,
+    `iwxv=${knobs.intent_event_vector_weight.toFixed(4)}`,
+    `iwxe=${knobs.intent_event_exact_match_boost.toFixed(4)}`,
+    `gab=${knobs.graph_adjacency_boost.toFixed(4)}`,
+    `gcsb=${knobs.graph_cross_source_boost.toFixed(4)}`,
+    `gsd=${knobs.graph_session_demote.toFixed(4)}`,
   ];
   const h = createHash('sha256');
   h.update(parts.join('|'));
@@ -984,6 +1093,66 @@ export function loadOverridesFromConfig(
     const n = parseFloat(cbcw);
     if (Number.isFinite(n)) out.cosine_blend_cosine_weight = n;
   }
+  const iewk = get('search.intent_entity_keyword_weight');
+  if (iewk !== undefined) {
+    const n = parseFloat(iewk);
+    if (Number.isFinite(n)) out.intent_entity_keyword_weight = n;
+  }
+  const iewv = get('search.intent_entity_vector_weight');
+  if (iewv !== undefined) {
+    const n = parseFloat(iewv);
+    if (Number.isFinite(n)) out.intent_entity_vector_weight = n;
+  }
+  const iewb = get('search.intent_entity_exact_match_boost');
+  if (iewb !== undefined) {
+    const n = parseFloat(iewb);
+    if (Number.isFinite(n)) out.intent_entity_exact_match_boost = n;
+  }
+  const itwk = get('search.intent_temporal_keyword_weight');
+  if (itwk !== undefined) {
+    const n = parseFloat(itwk);
+    if (Number.isFinite(n)) out.intent_temporal_keyword_weight = n;
+  }
+  const itwv = get('search.intent_temporal_vector_weight');
+  if (itwv !== undefined) {
+    const n = parseFloat(itwv);
+    if (Number.isFinite(n)) out.intent_temporal_vector_weight = n;
+  }
+  const itwb = get('search.intent_temporal_exact_match_boost');
+  if (itwb !== undefined) {
+    const n = parseFloat(itwb);
+    if (Number.isFinite(n)) out.intent_temporal_exact_match_boost = n;
+  }
+  const ievk = get('search.intent_event_keyword_weight');
+  if (ievk !== undefined) {
+    const n = parseFloat(ievk);
+    if (Number.isFinite(n)) out.intent_event_keyword_weight = n;
+  }
+  const ievv = get('search.intent_event_vector_weight');
+  if (ievv !== undefined) {
+    const n = parseFloat(ievv);
+    if (Number.isFinite(n)) out.intent_event_vector_weight = n;
+  }
+  const ievb = get('search.intent_event_exact_match_boost');
+  if (ievb !== undefined) {
+    const n = parseFloat(ievb);
+    if (Number.isFinite(n)) out.intent_event_exact_match_boost = n;
+  }
+  const gab = get('search.graph_adjacency_boost');
+  if (gab !== undefined) {
+    const n = parseFloat(gab);
+    if (Number.isFinite(n)) out.graph_adjacency_boost = n;
+  }
+  const gcsb = get('search.graph_cross_source_boost');
+  if (gcsb !== undefined) {
+    const n = parseFloat(gcsb);
+    if (Number.isFinite(n)) out.graph_cross_source_boost = n;
+  }
+  const gsd = get('search.graph_session_demote');
+  if (gsd !== undefined) {
+    const n = parseFloat(gsd);
+    if (Number.isFinite(n)) out.graph_session_demote = n;
+  }
 
   // T2 — title-phrase boost factor. >= 1.0 (1.0 disables). Bounded sanity cap
   // at 5.0 so a fat-fingered config can't make a title hit dominate everything.
@@ -1089,6 +1258,18 @@ export const SEARCH_MODE_CONFIG_KEYS: ReadonlyArray<string> = Object.freeze([
   'search.alias_hop_present_boost',
   'search.cosine_blend_rrf_weight',
   'search.cosine_blend_cosine_weight',
+  'search.intent_entity_keyword_weight',
+  'search.intent_entity_vector_weight',
+  'search.intent_entity_exact_match_boost',
+  'search.intent_temporal_keyword_weight',
+  'search.intent_temporal_vector_weight',
+  'search.intent_temporal_exact_match_boost',
+  'search.intent_event_keyword_weight',
+  'search.intent_event_vector_weight',
+  'search.intent_event_exact_match_boost',
+  'search.graph_adjacency_boost',
+  'search.graph_cross_source_boost',
+  'search.graph_session_demote',
   'search.title_boost',
   // v0.36 cross-modal keys (D3)
   'search.cross_modal.both_mode_text_weight',

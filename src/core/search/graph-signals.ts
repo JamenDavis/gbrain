@@ -21,8 +21,11 @@
  *
  * Conservative magnitudes (D14=B): halved from initial (1.10/1.15/1.05)
  * to (1.05/1.10/0.95) so multiplicative composition can't catastrophically
- * reorder in tight score bands. A score-distribution probe collects
- * data for T-todo-2 (data-driven calibration wave after 30 days).
+ * reorder in tight score bands. These magnitudes are now mode-tunable, but
+ * the halved defaults remain the safe baseline; the floor-ratio gate below
+ * is the protection against weak hubs leapfrogging strong primary hits.
+ * A score-distribution probe collects data for T-todo-2 (data-driven
+ * calibration wave after 30 days).
  *
  * Slot: 4th stage inside `runPostFusionStages` (hybrid.ts), pre-dedup,
  * floor-gated by the v0.35.6.0 `computeFloorThreshold`. The gate is the
@@ -109,6 +112,12 @@ export interface GraphSignalsOpts {
    * inheritance). Pass undefined to disable the gate.
    */
   floorThreshold?: number;
+  /** Adjacency multiplier (default ADJACENCY_BOOST). */
+  adjacencyBoost?: number;
+  /** Cross-source multiplier (default CROSS_SOURCE_BOOST). */
+  crossSourceBoost?: number;
+  /** Session diversification demote factor (default SESSION_DEMOTE). */
+  sessionDemote?: number;
   /**
    * Test seam: replaces engine.getAdjacencyBoosts. Matches the
    * applyReranker pattern (opts.rerankerFn) so unit tests drive the
@@ -301,6 +310,9 @@ export async function applyGraphSignals(
     errored: false,
     duration_ms: 0,
   };
+  const adjacencyBoost = opts.adjacencyBoost ?? ADJACENCY_BOOST;
+  const crossSourceBoost = opts.crossSourceBoost ?? CROSS_SOURCE_BOOST;
+  const sessionDemote = opts.sessionDemote ?? SESSION_DEMOTE;
 
   if (!opts.enabled || results.length === 0) {
     meta.duration_ms = Date.now() - startedAt;
@@ -359,15 +371,15 @@ export async function applyGraphSignals(
     const row = adjacency.get(r.page_id);
     if (!row) continue;
     if (row.hits >= ADJACENCY_MIN_HITS) {
-      r.score *= ADJACENCY_BOOST;
+      r.score *= adjacencyBoost;
       r.graph_adjacency_hits = row.hits;
-      r.graph_adjacency_boost = ADJACENCY_BOOST;
+      r.graph_adjacency_boost = adjacencyBoost;
       meta.adjacency_fires++;
     }
     if (row.cross_source_hits >= CROSS_SOURCE_MIN_HITS) {
-      r.score *= CROSS_SOURCE_BOOST;
+      r.score *= crossSourceBoost;
       r.graph_cross_source_hits = row.cross_source_hits;
-      r.graph_cross_source_boost = CROSS_SOURCE_BOOST;
+      r.graph_cross_source_boost = crossSourceBoost;
       meta.cross_source_fires++;
     }
   }
@@ -401,10 +413,10 @@ export async function applyGraphSignals(
       return a.slug.localeCompare(b.slug);
     });
     for (let i = 1; i < members.length; i++) {
-      members[i].score *= SESSION_DEMOTE;
+      members[i].score *= sessionDemote;
       members[i].graph_session_demoted = true;
       members[i].graph_session_prefix = prefix;
-      members[i].session_demote_factor = SESSION_DEMOTE;
+      members[i].session_demote_factor = sessionDemote;
       meta.session_demotions++;
     }
     // Stamp the prefix on the representative too so --explain can show

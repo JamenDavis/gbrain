@@ -62,6 +62,20 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
     cosine_blend_rrf_weight: 0.7,
     cosine_blend_cosine_weight: 0.3,
   };
+  const PROMOTED_INTENT_GRAPH_DEFAULTS = {
+    intent_entity_keyword_weight: 1.15,
+    intent_entity_vector_weight: 1.0,
+    intent_entity_exact_match_boost: 1.25,
+    intent_temporal_keyword_weight: 1.0,
+    intent_temporal_vector_weight: 1.0,
+    intent_temporal_exact_match_boost: 1.0,
+    intent_event_keyword_weight: 1.20,
+    intent_event_vector_weight: 0.95,
+    intent_event_exact_match_boost: 1.10,
+    graph_adjacency_boost: 1.05,
+    graph_cross_source_boost: 1.10,
+    graph_session_demote: 0.95,
+  };
   const ADAPTIVE_RETURN_DEFAULTS = {
     adaptive_return: false,
     adaptive_return_entity_max: 2,
@@ -89,6 +103,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       graph_signals: false,
       ...CR_DISABLED_DEFAULT,
       ...PROMOTED_RANKING_DEFAULTS,
+      ...PROMOTED_INTENT_GRAPH_DEFAULTS,
       ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'none',
     });
@@ -116,6 +131,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       graph_signals: true,
       ...CR_DISABLED_DEFAULT,
       ...PROMOTED_RANKING_DEFAULTS,
+      ...PROMOTED_INTENT_GRAPH_DEFAULTS,
       ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'title',
     });
@@ -141,6 +157,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       graph_signals: true,
       ...CR_DISABLED_DEFAULT,
       ...PROMOTED_RANKING_DEFAULTS,
+      ...PROMOTED_INTENT_GRAPH_DEFAULTS,
       ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'per_chunk_synopsis',
     });
@@ -676,6 +693,100 @@ describe('B1a — promoted hybrid ranking knobs', () => {
     expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.alias_hop_present_boost');
     expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.cosine_blend_rrf_weight');
     expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.cosine_blend_cosine_weight');
+  });
+});
+
+describe('B1b — promoted intent and graph ranking magnitudes', () => {
+  const defaults = {
+    intent_entity_keyword_weight: 1.15,
+    intent_entity_vector_weight: 1.0,
+    intent_entity_exact_match_boost: 1.25,
+    intent_temporal_keyword_weight: 1.0,
+    intent_temporal_vector_weight: 1.0,
+    intent_temporal_exact_match_boost: 1.0,
+    intent_event_keyword_weight: 1.20,
+    intent_event_vector_weight: 0.95,
+    intent_event_exact_match_boost: 1.10,
+    graph_adjacency_boost: 1.05,
+    graph_cross_source_boost: 1.10,
+    graph_session_demote: 0.95,
+  } as const;
+
+  const changed = {
+    intent_entity_keyword_weight: 1.16,
+    intent_entity_vector_weight: 1.01,
+    intent_entity_exact_match_boost: 1.26,
+    intent_temporal_keyword_weight: 1.01,
+    intent_temporal_vector_weight: 1.01,
+    intent_temporal_exact_match_boost: 1.01,
+    intent_event_keyword_weight: 1.21,
+    intent_event_vector_weight: 0.96,
+    intent_event_exact_match_boost: 1.11,
+    graph_adjacency_boost: 1.06,
+    graph_cross_source_boost: 1.11,
+    graph_session_demote: 0.94,
+  } as const;
+
+  test('defaults resolve to documented current magnitudes in all modes', () => {
+    for (const m of SEARCH_MODES) {
+      const resolved = resolveSearchMode({ mode: m });
+      for (const [key, value] of Object.entries(defaults)) {
+        expect(resolved[key as keyof typeof defaults]).toBe(value);
+      }
+    }
+  });
+
+  test('each promoted magnitude participates in knobsHash', () => {
+    const base = resolveSearchMode({ mode: 'balanced' });
+    for (const [key, value] of Object.entries(changed)) {
+      expect(knobsHash(base)).not.toBe(knobsHash({ ...base, [key]: value }));
+    }
+  });
+
+  test('config overrides are parsed from flat search keys', () => {
+    const ov = loadOverridesFromConfig({
+      'search.intent_entity_keyword_weight': '1.16',
+      'search.intent_entity_vector_weight': '1.01',
+      'search.intent_entity_exact_match_boost': '1.26',
+      'search.intent_temporal_keyword_weight': '1.01',
+      'search.intent_temporal_vector_weight': '1.02',
+      'search.intent_temporal_exact_match_boost': '1.03',
+      'search.intent_event_keyword_weight': '1.21',
+      'search.intent_event_vector_weight': '0.96',
+      'search.intent_event_exact_match_boost': '1.11',
+      'search.graph_adjacency_boost': '1.06',
+      'search.graph_cross_source_boost': '1.11',
+      'search.graph_session_demote': '0.94',
+    });
+    expect(ov.intent_entity_keyword_weight).toBe(1.16);
+    expect(ov.intent_entity_vector_weight).toBe(1.01);
+    expect(ov.intent_entity_exact_match_boost).toBe(1.26);
+    expect(ov.intent_temporal_keyword_weight).toBe(1.01);
+    expect(ov.intent_temporal_vector_weight).toBe(1.02);
+    expect(ov.intent_temporal_exact_match_boost).toBe(1.03);
+    expect(ov.intent_event_keyword_weight).toBe(1.21);
+    expect(ov.intent_event_vector_weight).toBe(0.96);
+    expect(ov.intent_event_exact_match_boost).toBe(1.11);
+    expect(ov.graph_adjacency_boost).toBe(1.06);
+    expect(ov.graph_cross_source_boost).toBe(1.11);
+    expect(ov.graph_session_demote).toBe(0.94);
+  });
+
+  test('per-call overrides config and bundle for every promoted magnitude', () => {
+    const resolved = resolveSearchMode({
+      mode: 'balanced',
+      overrides: defaults,
+      perCall: changed,
+    });
+    for (const [key, value] of Object.entries(changed)) {
+      expect(resolved[key as keyof typeof changed]).toBe(value);
+    }
+  });
+
+  test('SEARCH_MODE_CONFIG_KEYS includes every promoted intent and graph knob', () => {
+    for (const key of Object.keys(defaults)) {
+      expect(SEARCH_MODE_CONFIG_KEYS).toContain(`search.${key}`);
+    }
   });
 });
 

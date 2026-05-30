@@ -452,6 +452,32 @@ describe('applyGraphSignals — meta + timing', () => {
   });
 });
 
+describe('applyGraphSignals — tunable magnitudes', () => {
+  test('uses supplied graph boost and demote magnitudes', async () => {
+    const results = [
+      makeResult('media/2026-05-20/chunk-a', 10, 1),
+      makeResult('media/2026-05-20/chunk-b', 9, 2),
+      makeResult('hub', 8, 3),
+    ];
+    const adjacency = new Map<number, AdjacencyRow>([
+      [3, { hits: 3, cross_source_hits: 2 }],
+    ]);
+    await applyGraphSignals(results, ENGINE_STUB, {
+      enabled: true,
+      adjacencyBoost: 1.07,
+      crossSourceBoost: 1.12,
+      sessionDemote: 0.93,
+      adjacencyFn: async () => adjacency,
+    });
+
+    expect(results[2].score).toBeCloseTo(8 * 1.07 * 1.12, 5);
+    expect(results[2].graph_adjacency_boost).toBe(1.07);
+    expect(results[2].graph_cross_source_boost).toBe(1.12);
+    expect(results[1].score).toBeCloseTo(9 * 0.93, 5);
+    expect(results[1].session_demote_factor).toBe(0.93);
+  });
+});
+
 describe('applyGraphSignals — page_id invariant', () => {
   test('result with missing page_id is silently skipped in dedup set', async () => {
     const r = makeResult('weird', 10, 0);  // invalid page_id
