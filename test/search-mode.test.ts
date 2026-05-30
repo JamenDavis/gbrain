@@ -53,6 +53,15 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
   // this AFTER CROSS_MODAL_DEFAULTS so each per-mode block overrides
   // contextual_retrieval to its tier value.
   const CR_DISABLED_DEFAULT = { contextual_retrieval_disabled: false };
+  const PROMOTED_RANKING_DEFAULTS = {
+    rrf_k: 60,
+    compiled_truth_boost: 2.0,
+    backlink_boost_coef: 0.05,
+    alias_resolved_boost: 1.05,
+    alias_hop_present_boost: 1.10,
+    cosine_blend_rrf_weight: 0.7,
+    cosine_blend_cosine_weight: 0.3,
+  };
   const ADAPTIVE_RETURN_DEFAULTS = {
     adaptive_return: false,
     adaptive_return_entity_max: 2,
@@ -79,6 +88,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: false,
       ...CR_DISABLED_DEFAULT,
+      ...PROMOTED_RANKING_DEFAULTS,
       ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'none',
     });
@@ -105,6 +115,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: true,
       ...CR_DISABLED_DEFAULT,
+      ...PROMOTED_RANKING_DEFAULTS,
       ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'title',
     });
@@ -129,6 +140,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: true,
       ...CR_DISABLED_DEFAULT,
+      ...PROMOTED_RANKING_DEFAULTS,
       ...ADAPTIVE_RETURN_DEFAULTS,
       contextual_retrieval: 'per_chunk_synopsis',
     });
@@ -428,6 +440,23 @@ describe('knobsHash determinism + cross-mode separation (CDX-4)', () => {
     expect(knobsHash(base)).not.toBe(knobsHash({ ...base, adaptive_return_other_max: 7 }));
     expect(knobsHash(base)).not.toBe(knobsHash({ ...base, adaptive_return_min_keep: 2 }));
   });
+
+  test('B1a: promoted hybrid ranking knobs participate in the hash', () => {
+    const base = resolveSearchMode({ mode: 'balanced' });
+    const cases = [
+      ['rrf_k', 61],
+      ['compiled_truth_boost', 2.1],
+      ['backlink_boost_coef', 0.06],
+      ['alias_resolved_boost', 1.06],
+      ['alias_hop_present_boost', 1.11],
+      ['cosine_blend_rrf_weight', 0.8],
+      ['cosine_blend_cosine_weight', 0.2],
+    ] as const;
+
+    for (const [key, value] of cases) {
+      expect(knobsHash(base)).not.toBe(knobsHash({ ...base, [key]: value }));
+    }
+  });
 });
 
 describe('loadOverridesFromConfig flat-map parser', () => {
@@ -587,6 +616,66 @@ describe('v0.40.4 — graph_signals knob', () => {
     const attr = attributeKnob('graph_signals', input, resolved);
     expect(attr.source).toBe('mode');
     expect(attr.value).toBe(true);
+  });
+});
+
+describe('B1a — promoted hybrid ranking knobs', () => {
+  const defaults = {
+    rrf_k: 60,
+    compiled_truth_boost: 2.0,
+    backlink_boost_coef: 0.05,
+    alias_resolved_boost: 1.05,
+    alias_hop_present_boost: 1.10,
+    cosine_blend_rrf_weight: 0.7,
+    cosine_blend_cosine_weight: 0.3,
+  } as const;
+
+  test('defaults resolve identically in all modes', () => {
+    for (const m of SEARCH_MODES) {
+      const resolved = resolveSearchMode({ mode: m });
+      for (const [key, value] of Object.entries(defaults)) {
+        expect(resolved[key as keyof typeof defaults]).toBe(value);
+      }
+    }
+  });
+
+  test('config overrides are parsed from flat search keys', () => {
+    const ov = loadOverridesFromConfig({
+      'search.rrf_k': '61',
+      'search.compiled_truth_boost': '2.1',
+      'search.backlink_boost_coef': '0.06',
+      'search.alias_resolved_boost': '1.06',
+      'search.alias_hop_present_boost': '1.11',
+      'search.cosine_blend_rrf_weight': '0.8',
+      'search.cosine_blend_cosine_weight': '0.2',
+    });
+    expect(ov.rrf_k).toBe(61);
+    expect(ov.compiled_truth_boost).toBe(2.1);
+    expect(ov.backlink_boost_coef).toBe(0.06);
+    expect(ov.alias_resolved_boost).toBe(1.06);
+    expect(ov.alias_hop_present_boost).toBe(1.11);
+    expect(ov.cosine_blend_rrf_weight).toBe(0.8);
+    expect(ov.cosine_blend_cosine_weight).toBe(0.2);
+  });
+
+  test('per-call overrides config and bundle', () => {
+    const resolved = resolveSearchMode({
+      mode: 'balanced',
+      overrides: { rrf_k: 61, cosine_blend_rrf_weight: 0.8 },
+      perCall: { rrf_k: 62, cosine_blend_rrf_weight: 0.9 },
+    });
+    expect(resolved.rrf_k).toBe(62);
+    expect(resolved.cosine_blend_rrf_weight).toBe(0.9);
+  });
+
+  test('SEARCH_MODE_CONFIG_KEYS includes every promoted ranking knob', () => {
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.rrf_k');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.compiled_truth_boost');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.backlink_boost_coef');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.alias_resolved_boost');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.alias_hop_present_boost');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.cosine_blend_rrf_weight');
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.cosine_blend_cosine_weight');
   });
 });
 

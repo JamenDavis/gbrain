@@ -86,13 +86,14 @@ export function applyBacklinkBoost(
   results: SearchResult[],
   counts: Map<string, number>,
   floorThreshold?: number,
+  coef = BACKLINK_BOOST_COEF,
 ): void {
   for (const r of results) {
     if (!Number.isFinite(r.score)) continue;
     if (floorThreshold !== undefined && r.score < floorThreshold) continue;
     const count = counts.get(r.slug) ?? 0;
     if (count > 0) {
-      const factor = 1.0 + BACKLINK_BOOST_COEF * Math.log(1 + count);
+      const factor = 1.0 + coef * Math.log(1 + count);
       r.score *= factor;
       // v0.40.4 attribution stamp (D12=A) — formatter reads this for
       // --explain output. Stays undefined when count == 0 so the
@@ -334,6 +335,10 @@ export interface PostFusionOpts {
    * metadata stages so a title hit can't bury a strong semantic match.
    */
   titleBoost?: number;
+  /** B1a/v0.42 — mode-resolved backlink boost coefficient. */
+  backlinkBoostCoef?: number;
+  /** B1a/v0.42 — mode-resolved alias-resolved boost multiplier. */
+  aliasResolvedBoost?: number;
 }
 
 export async function runPostFusionStages(
@@ -365,7 +370,7 @@ export async function runPostFusionStages(
     try {
       const slugs = Array.from(new Set(results.map(r => r.slug)));
       const counts = await engine.getBacklinkCounts(slugs);
-      applyBacklinkBoost(results, counts, floorThreshold);
+      applyBacklinkBoost(results, counts, floorThreshold, opts.backlinkBoostCoef);
     } catch {
       // Non-fatal; preserves the existing pre-v0.29.1 contract.
     }
@@ -446,7 +451,7 @@ export async function runPostFusionStages(
   // in-depth: pre-v105 brains don't have slug_aliases table; the lookup
   // throws isUndefinedTableError and the stage no-ops.
   try {
-    await applyAliasResolvedBoost(results, engine);
+    await applyAliasResolvedBoost(results, engine, opts.aliasResolvedBoost);
   } catch {
     // Non-fatal; preserves the per-stage contract.
   }
@@ -468,6 +473,7 @@ const ALIAS_RESOLVED_BOOST = 1.05;
 async function applyAliasResolvedBoost(
   results: SearchResult[],
   engine: import('../engine.ts').BrainEngine,
+  boost = ALIAS_RESOLVED_BOOST,
 ): Promise<void> {
   if (results.length === 0) return;
   // Build the (source_id, slug) composite list for the lookup.
@@ -503,8 +509,8 @@ async function applyAliasResolvedBoost(
   for (const r of results) {
     const key = `${r.source_id ?? 'default'}::${r.slug}`;
     if (canonicalSet.has(key)) {
-      r.score *= ALIAS_RESOLVED_BOOST;
-      r.alias_resolved_boost = ALIAS_RESOLVED_BOOST;
+      r.score *= boost;
+      r.alias_resolved_boost = boost;
     }
   }
 }
@@ -538,7 +544,7 @@ export async function applyAliasHop(
   engine: import('../engine.ts').BrainEngine,
   results: SearchResult[],
   query: string,
-  opts: { sourceId?: string; sourceIds?: string[] },
+  opts: { sourceId?: string; sourceIds?: string[]; presentBoost?: number },
 ): Promise<SearchResult[]> {
   if (!query) return results;
   const qNorm = normalizeAlias(query);
@@ -566,7 +572,7 @@ export async function applyAliasHop(
   for (const ref of ordered) {
     const idx = out.findIndex(r => r.slug === ref.slug && (r.source_id ?? 'default') === ref.source_id);
     if (idx >= 0) {
-      if (Number.isFinite(out[idx].score)) out[idx].score *= ALIAS_HOP_PRESENT_BOOST;
+      if (Number.isFinite(out[idx].score)) out[idx].score *= opts.presentBoost ?? ALIAS_HOP_PRESENT_BOOST;
       out[idx].alias_hit = true;
       continue;
     }
@@ -662,6 +668,7 @@ export async function hybridSearch(
       // override wins over mode bundle. Without this thread the eval gate
       // would be a no-op (both branches resolve to the same mode default).
       graph_signals: opts?.graph_signals,
+      rrf_k: opts?.rrfK,
       ...adaptiveReturnToPerCall(opts?.adaptiveReturn),
     },
   });
@@ -827,6 +834,8 @@ export async function hybridSearch(
     // The raw query drives the matcher; default factor when the knob is unset.
     query,
     titleBoost: resolvedMode.title_boost,
+    backlinkBoostCoef: resolvedMode.backlink_boost_coef,
+    aliasResolvedBoost: resolvedMode.alias_resolved_boost,
   };
 
   // Skip vector search entirely if the gateway has no embedding provider configured (Codex C3).
@@ -846,6 +855,7 @@ export async function hybridSearch(
     const noEmbedHopped = await applyAliasHop(engine, dedupResults(keywordResults), query, {
       sourceId: opts?.sourceId,
       sourceIds: opts?.sourceIds,
+      presentBoost: resolvedMode.alias_hop_present_boost,
     });
     stampEvidence(noEmbedHopped);
     const noEmbedSliced = noEmbedHopped.slice(offset, offset + limit);
@@ -1062,6 +1072,7 @@ export async function hybridSearch(
     const kwHopped = await applyAliasHop(engine, dedupResults(keywordResults), query, {
       sourceId: opts?.sourceId,
       sourceIds: opts?.sourceIds,
+      presentBoost: resolvedMode.alias_hop_present_boost,
     });
     stampEvidence(kwHopped);
     const kwSliced = kwHopped.slice(offset, offset + limit);
@@ -1090,7 +1101,7 @@ export async function hybridSearch(
   // per-list effective k values — entity/event intents nudge keyword
   // contributions up by lowering their k. The base rrfK still controls
   // the overall RRF shape; intent weights tilt within that shape.
-  const baseRrfK = opts?.rrfK ?? RRF_K;
+  const baseRrfK = resolvedMode.rrf_k;
   const keywordK = effectiveRrfK(baseRrfK, intentWeights.keywordWeight);
   const vectorK = effectiveRrfK(baseRrfK, intentWeights.vectorWeight);
 
@@ -1116,14 +1127,21 @@ export async function hybridSearch(
       ...vectorLists.map(list => ({ list, k: vectorK })),
       { list: keywordResults, k: keywordK },
     ];
-  let fused = rrfFusionWeighted(allLists, detail !== 'high');
+  let fused = rrfFusionWeighted(allLists, detail !== 'high', resolvedMode.compiled_truth_boost);
 
   // Cosine re-scoring before dedup so semantically better chunks survive.
   // v0.36 (D9): hydrate from the active embedding column so rescore happens
   // in the same vector space the HNSW just ranked in. Pre-v0.36 this
   // always pulled from `embedding` and silently corrupted alt-column ranks.
   if (queryEmbedding) {
-    fused = await cosineReScore(engine, fused, queryEmbedding, resolvedCol.name);
+    fused = await cosineReScore(
+      engine,
+      fused,
+      queryEmbedding,
+      resolvedCol.name,
+      resolvedMode.cosine_blend_rrf_weight,
+      resolvedMode.cosine_blend_cosine_weight,
+    );
   }
 
   // v0.29.1: post-fusion stages (backlink + salience + recency) run via
@@ -1224,6 +1242,7 @@ export async function hybridSearch(
   const aliasHopped = await applyAliasHop(engine, reranked, query, {
     sourceId: opts?.sourceId,
     sourceIds: opts?.sourceIds,
+    presentBoost: resolvedMode.alias_hop_present_boost,
   });
 
   // T4 — stamp evidence + create_safety so the agent's don't-duplicate
@@ -1330,6 +1349,7 @@ export async function hybridSearchCached(
       // override would write to one cache row but read from a different
       // one on the next call.
       graph_signals: opts?.graph_signals,
+      rrf_k: opts?.rrfK,
       ...adaptiveReturnToPerCall(opts?.adaptiveReturn),
     },
   });
@@ -1510,6 +1530,7 @@ export async function hybridSearchCached(
 export function rrfFusionWeighted(
   lists: Array<{ list: SearchResult[]; k: number }>,
   applyBoost = true,
+  compiledTruthBoost = COMPILED_TRUTH_BOOST,
 ): SearchResult[] {
   const scores = new Map<string, { result: SearchResult; score: number }>();
 
@@ -1535,7 +1556,7 @@ export function rrfFusionWeighted(
   if (maxScore > 0) {
     for (const e of entries) {
       e.score = e.score / maxScore;
-      const boost = applyBoost && e.result.chunk_source === 'compiled_truth' ? COMPILED_TRUTH_BOOST : 1.0;
+      const boost = applyBoost && e.result.chunk_source === 'compiled_truth' ? compiledTruthBoost : 1.0;
       e.score *= boost;
     }
   }
@@ -1550,7 +1571,12 @@ export function rrfFusionWeighted(
  * Each result gets score = sum(1 / (K + rank)) across all lists it appears in.
  * After accumulation: normalize to 0-1, then boost compiled_truth chunks.
  */
-export function rrfFusion(lists: SearchResult[][], k: number, applyBoost = true): SearchResult[] {
+export function rrfFusion(
+  lists: SearchResult[][],
+  k: number,
+  applyBoost = true,
+  compiledTruthBoost = COMPILED_TRUTH_BOOST,
+): SearchResult[] {
   const scores = new Map<string, { result: SearchResult; score: number }>();
 
   for (const list of lists) {
@@ -1579,7 +1605,7 @@ export function rrfFusion(lists: SearchResult[][], k: number, applyBoost = true)
       e.score = e.score / maxScore;
 
       // Apply compiled truth boost after normalization (skip for detail=high)
-      const boost = applyBoost && e.result.chunk_source === 'compiled_truth' ? COMPILED_TRUTH_BOOST : 1.0;
+      const boost = applyBoost && e.result.chunk_source === 'compiled_truth' ? compiledTruthBoost : 1.0;
       e.score *= boost;
 
       if (DEBUG) {
@@ -1603,6 +1629,8 @@ async function cosineReScore(
   results: SearchResult[],
   queryEmbedding: Float32Array,
   column: string = 'embedding',
+  rrfWeight = 0.7,
+  cosineWeight = 0.3,
 ): Promise<SearchResult[]> {
   const chunkIds = results
     .map(r => r.chunk_id)
@@ -1633,7 +1661,7 @@ async function cosineReScore(
 
     const cosine = cosineSimilarity(queryEmbedding, chunkEmb);
     const normRrf = maxRrf > 0 ? r.score / maxRrf : 0;
-    const blended = 0.7 * normRrf + 0.3 * cosine;
+    const blended = rrfWeight * normRrf + cosineWeight * cosine;
 
     if (DEBUG) {
       console.error(`[search-debug] ${r.slug}:${r.chunk_id} cosine=${cosine.toFixed(4)} norm_rrf=${normRrf.toFixed(4)} blended=${blended.toFixed(4)}`);

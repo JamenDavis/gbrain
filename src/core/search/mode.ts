@@ -215,6 +215,18 @@ export interface ModeBundle {
   graph_signals: boolean;
 
   /**
+   * B1a/v0.42 — promoted from module consts to tunable knobs for the eval
+   * sweep; defaults preserve current behavior exactly.
+   */
+  rrf_k: number;
+  compiled_truth_boost: number;
+  backlink_boost_coef: number;
+  alias_resolved_boost: number;
+  alias_hop_present_boost: number;
+  cosine_blend_rrf_weight: number;
+  cosine_blend_cosine_weight: number;
+
+  /**
    * v0.40.3.0 — contextual retrieval tier per mode. Wraps chunks at embed
    * time so the embedder sees document-level orientation alongside the
    * chunk. Wrapper is built JUST IN TIME and never persisted as
@@ -295,6 +307,14 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // matches the "minimize per-query overhead" posture). Signal still
     // useful for power users via per-call SearchOpts.graph_signals = true.
     graph_signals: false,
+    // B1a/v0.42 — promoted hybrid ranking defaults; identical across modes.
+    rrf_k: 60, // = hybrid.ts RRF_K (inlined to keep mode.ts decoupled from hybrid.ts)
+    compiled_truth_boost: 2.0,
+    backlink_boost_coef: 0.05,
+    alias_resolved_boost: 1.05,
+    alias_hop_present_boost: 1.10,
+    cosine_blend_rrf_weight: 0.7,
+    cosine_blend_cosine_weight: 0.3,
     // v0.40.3.0 contextual retrieval — none for conservative (minimum surface).
     contextual_retrieval: 'none' as CRMode,
     contextual_retrieval_disabled: false,
@@ -344,6 +364,14 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // (1.05/1.10/0.95) with floor-gate inheritance keep regression risk
     // bounded. Opt out with `gbrain config set search.graph_signals false`.
     graph_signals: true,
+    // B1a/v0.42 — promoted hybrid ranking defaults; identical across modes.
+    rrf_k: 60, // = hybrid.ts RRF_K (inlined to keep mode.ts decoupled from hybrid.ts)
+    compiled_truth_boost: 2.0,
+    backlink_boost_coef: 0.05,
+    alias_resolved_boost: 1.05,
+    alias_hop_present_boost: 1.10,
+    cosine_blend_rrf_weight: 0.7,
+    cosine_blend_cosine_weight: 0.3,
     // v0.40.3.0 contextual retrieval — title-only for balanced (free at
     // runtime; pure string concat, no Haiku). Default mode for most users
     // per the cost-tier philosophy.
@@ -389,6 +417,14 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // rationale as balanced. The score-distribution probe collects data
     // for T-todo-2 magnitude calibration wave.
     graph_signals: true,
+    // B1a/v0.42 — promoted hybrid ranking defaults; identical across modes.
+    rrf_k: 60, // = hybrid.ts RRF_K (inlined to keep mode.ts decoupled from hybrid.ts)
+    compiled_truth_boost: 2.0,
+    backlink_boost_coef: 0.05,
+    alias_resolved_boost: 1.05,
+    alias_hop_present_boost: 1.10,
+    cosine_blend_rrf_weight: 0.7,
+    cosine_blend_cosine_weight: 0.3,
     // v0.40.3.0 contextual retrieval — per-chunk Haiku synopsis for tokenmax
     // (Anthropic's published method). One-time backfill cost ~$5-50 for a
     // 10K-page brain; documented in the post-upgrade cost prompt.
@@ -443,6 +479,14 @@ export interface SearchKeyOverrides {
   cross_modal_llm_intent?: boolean;
   // v0.40.4 — graph_signals override (boolean).
   graph_signals?: boolean;
+  // B1a/v0.42 — promoted hybrid ranking knobs.
+  rrf_k?: number;
+  compiled_truth_boost?: number;
+  backlink_boost_coef?: number;
+  alias_resolved_boost?: number;
+  alias_hop_present_boost?: number;
+  cosine_blend_rrf_weight?: number;
+  cosine_blend_cosine_weight?: number;
   // v0.40.3.0 contextual retrieval. CRMode override + soft kill switch.
   contextual_retrieval?: CRMode;
   contextual_retrieval_disabled?: boolean;
@@ -487,6 +531,14 @@ export interface SearchPerCallOpts {
   cross_modal_llm_intent?: boolean;
   // v0.40.4 — graph_signals per-call override (boolean).
   graph_signals?: boolean;
+  // B1a/v0.42 — promoted hybrid ranking per-call overrides.
+  rrf_k?: number;
+  compiled_truth_boost?: number;
+  backlink_boost_coef?: number;
+  alias_resolved_boost?: number;
+  alias_hop_present_boost?: number;
+  cosine_blend_rrf_weight?: number;
+  cosine_blend_cosine_weight?: number;
   // v0.40.3.0 contextual retrieval per-call overrides.
   contextual_retrieval?: CRMode;
   contextual_retrieval_disabled?: boolean;
@@ -580,6 +632,14 @@ export function resolveSearchMode(input: ResolveSearchModeInput): ResolvedSearch
     cross_modal_llm_intent: pick('cross_modal_llm_intent'),
     // v0.40.4
     graph_signals: pick('graph_signals'),
+    // B1a/v0.42 — promoted hybrid ranking knobs.
+    rrf_k: pick('rrf_k'),
+    compiled_truth_boost: pick('compiled_truth_boost'),
+    backlink_boost_coef: pick('backlink_boost_coef'),
+    alias_resolved_boost: pick('alias_resolved_boost'),
+    alias_hop_present_boost: pick('alias_hop_present_boost'),
+    cosine_blend_rrf_weight: pick('cosine_blend_rrf_weight'),
+    cosine_blend_cosine_weight: pick('cosine_blend_cosine_weight'),
     // v0.40.3.0 contextual retrieval — resolved via the same pick chain.
     contextual_retrieval: pick('contextual_retrieval'),
     contextual_retrieval_disabled: pick('contextual_retrieval_disabled'),
@@ -784,6 +844,13 @@ export function knobsHash(
     `arem=${knobs.adaptive_return_entity_max}`,
     `arom=${knobs.adaptive_return_other_max}`,
     `armk=${knobs.adaptive_return_min_keep}`,
+    `rrfk=${knobs.rrf_k}`,
+    `ctb=${knobs.compiled_truth_boost.toFixed(4)}`,
+    `blc=${knobs.backlink_boost_coef.toFixed(4)}`,
+    `arb=${knobs.alias_resolved_boost.toFixed(4)}`,
+    `ahpb=${knobs.alias_hop_present_boost.toFixed(4)}`,
+    `cbrw=${knobs.cosine_blend_rrf_weight.toFixed(4)}`,
+    `cbcw=${knobs.cosine_blend_cosine_weight.toFixed(4)}`,
   ];
   const h = createHash('sha256');
   h.update(parts.join('|'));
@@ -879,6 +946,43 @@ export function loadOverridesFromConfig(
   if (fr !== undefined) {
     const n = parseFloat(fr);
     if (Number.isFinite(n) && n >= 0 && n <= 1) out.floor_ratio = n;
+  }
+
+  // B1a/v0.42 — promoted hybrid ranking knobs.
+  const rrfk = get('search.rrf_k');
+  if (rrfk !== undefined) {
+    const n = parseInt(rrfk, 10);
+    if (Number.isFinite(n) && n > 0) out.rrf_k = n;
+  }
+  const ctb = get('search.compiled_truth_boost');
+  if (ctb !== undefined) {
+    const n = parseFloat(ctb);
+    if (Number.isFinite(n)) out.compiled_truth_boost = n;
+  }
+  const blc = get('search.backlink_boost_coef');
+  if (blc !== undefined) {
+    const n = parseFloat(blc);
+    if (Number.isFinite(n)) out.backlink_boost_coef = n;
+  }
+  const arb = get('search.alias_resolved_boost');
+  if (arb !== undefined) {
+    const n = parseFloat(arb);
+    if (Number.isFinite(n)) out.alias_resolved_boost = n;
+  }
+  const ahpb = get('search.alias_hop_present_boost');
+  if (ahpb !== undefined) {
+    const n = parseFloat(ahpb);
+    if (Number.isFinite(n)) out.alias_hop_present_boost = n;
+  }
+  const cbrw = get('search.cosine_blend_rrf_weight');
+  if (cbrw !== undefined) {
+    const n = parseFloat(cbrw);
+    if (Number.isFinite(n)) out.cosine_blend_rrf_weight = n;
+  }
+  const cbcw = get('search.cosine_blend_cosine_weight');
+  if (cbcw !== undefined) {
+    const n = parseFloat(cbcw);
+    if (Number.isFinite(n)) out.cosine_blend_cosine_weight = n;
   }
 
   // T2 — title-phrase boost factor. >= 1.0 (1.0 disables). Bounded sanity cap
@@ -978,6 +1082,13 @@ export const SEARCH_MODE_CONFIG_KEYS: ReadonlyArray<string> = Object.freeze([
   'search.reranker.timeout_ms',
   // v0.35.6.0 — floor-ratio gate
   'search.floor_ratio',
+  'search.rrf_k',
+  'search.compiled_truth_boost',
+  'search.backlink_boost_coef',
+  'search.alias_resolved_boost',
+  'search.alias_hop_present_boost',
+  'search.cosine_blend_rrf_weight',
+  'search.cosine_blend_cosine_weight',
   'search.title_boost',
   // v0.36 cross-modal keys (D3)
   'search.cross_modal.both_mode_text_weight',

@@ -65,6 +65,13 @@ const KNOB_DESCRIPTIONS: Record<keyof ModeBundle, string> = {
   cross_modal_llm_intent: 'Commit 4 — Haiku tie-break for ambiguous modality classification',
   // v0.40.4 graph signals
   graph_signals: 'Selective graph signals: adjacency hub + cross-source hub + session diversification',
+  rrf_k: 'Base RRF K for hybrid keyword/vector fusion',
+  compiled_truth_boost: 'Compiled-truth chunk multiplier after RRF normalization',
+  backlink_boost_coef: 'Backlink log-scale boost coefficient',
+  alias_resolved_boost: 'Canonical alias-resolved page boost multiplier',
+  alias_hop_present_boost: 'Alias-hop multiplier when the canonical page is already present',
+  cosine_blend_rrf_weight: 'Cosine rescore blend weight for normalized RRF score',
+  cosine_blend_cosine_weight: 'Cosine rescore blend weight for vector cosine similarity',
   // v0.40.3.0 contextual retrieval
   contextual_retrieval: 'CR tier (none|title|per_chunk_synopsis) — wraps chunks at embed time',
   contextual_retrieval_disabled: 'Soft kill switch — neutralizes CR wrapping for queries + new embeds',
