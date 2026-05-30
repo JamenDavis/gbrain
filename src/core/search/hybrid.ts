@@ -1643,7 +1643,7 @@ async function cosineReScore(
       console.error(`[search-debug] ${r.slug}:${r.chunk_id} cosine=${cosine.toFixed(4)} norm_rrf=${normRrf.toFixed(4)} blended=${blended.toFixed(4)}`);
     }
 
-    return { ...r, score: blended };
+    return { ...r, score: blended, vector_cosine: cosine };
   }).sort((a, b) => b.score - a.score);
 }
 

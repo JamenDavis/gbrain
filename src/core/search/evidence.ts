@@ -16,7 +16,7 @@
  * Evidence precedence (strongest signal wins):
  *   alias_hit          — query exactly matched the page's declared chosen name
  *   exact_title_match  — query is a phrase in the page title (title boost fired)
- *   high_vector_match  — base (pre-boost) score >= HIGH_MATCH_FLOOR
+ *   high_vector_match  — true vector cosine >= HIGH_MATCH_FLOOR
  *   keyword_exact      — surfaced with a solid score but no title/alias/vector tag
  *   weak_semantic      — everything else (low-confidence tail)
  *
@@ -37,7 +37,7 @@ export type Evidence =
 
 export type CreateSafety = 'exists' | 'probable' | 'unknown';
 
-/** base_score (pre-boost) at/above this is a confident vector/keyword match. */
+/** vector cosine at/above this is a confident vector match. */
 export const HIGH_MATCH_FLOOR = 0.85;
 /** base_score at/above this is a solid (not weak) match. */
 export const SOLID_MATCH_FLOOR = 0.6;
@@ -45,8 +45,8 @@ export const SOLID_MATCH_FLOOR = 0.6;
 export function classifyEvidence(r: SearchResult): Evidence {
   if (r.alias_hit) return 'alias_hit';
   if (r.title_match_boost && r.title_match_boost > 1.0) return 'exact_title_match';
+  if (typeof r.vector_cosine === 'number' && Number.isFinite(r.vector_cosine) && r.vector_cosine >= HIGH_MATCH_FLOOR) return 'high_vector_match';
   const base = typeof r.base_score === 'number' ? r.base_score : r.score;
-  if (Number.isFinite(base) && base >= HIGH_MATCH_FLOOR) return 'high_vector_match';
   if (Number.isFinite(base) && base >= SOLID_MATCH_FLOOR) return 'keyword_exact';
   return 'weak_semantic';
 }

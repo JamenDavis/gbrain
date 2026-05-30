@@ -19,9 +19,9 @@ describe('classifyEvidence precedence', () => {
   test('exact_title_match when title boost fired', () => {
     expect(classifyEvidence(r({ title_match_boost: 1.25, base_score: 0.2 }))).toBe('exact_title_match');
   });
-  test('high_vector_match at/above HIGH_MATCH_FLOOR', () => {
-    expect(classifyEvidence(r({ base_score: HIGH_MATCH_FLOOR }))).toBe('high_vector_match');
-    expect(classifyEvidence(r({ base_score: 0.90 }))).toBe('high_vector_match');
+  test('high_vector_match uses true vector cosine, not blended score', () => {
+    expect(classifyEvidence(r({ score: 0.90, base_score: 0.90, vector_cosine: 0.4 }))).toBe('keyword_exact');
+    expect(classifyEvidence(r({ score: 0.50, base_score: 0.50, vector_cosine: HIGH_MATCH_FLOOR }))).toBe('high_vector_match');
   });
   test('keyword_exact in the solid band', () => {
     expect(classifyEvidence(r({ base_score: SOLID_MATCH_FLOOR }))).toBe('keyword_exact');
@@ -30,8 +30,8 @@ describe('classifyEvidence precedence', () => {
   test('weak_semantic below the solid floor (the incident: 0.64 body chunk... 0.5 here)', () => {
     expect(classifyEvidence(r({ base_score: 0.4 }))).toBe('weak_semantic');
   });
-  test('falls back to score when base_score absent', () => {
-    expect(classifyEvidence(r({ score: 0.95, base_score: undefined }))).toBe('high_vector_match');
+  test('keyword-only high score without vector_cosine is not high_vector_match', () => {
+    expect(classifyEvidence(r({ score: 0.95, base_score: undefined }))).toBe('keyword_exact');
   });
 });
 
