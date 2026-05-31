@@ -18,6 +18,7 @@
  */
 
 import type { SearchResult } from '../types.ts';
+import { applyMmr } from './mmr.ts';
 
 const COSINE_DEDUP_THRESHOLD = 0.85;
 const MAX_TYPE_RATIO = 0.6;
@@ -40,6 +41,8 @@ export function dedupResults(
     cosineThreshold?: number;
     maxTypeRatio?: number;
     maxPerPage?: number;
+    mmrLambda?: number;
+    embeddingMap?: Map<number, Float32Array>;
   },
 ): SearchResult[] {
   const threshold = opts?.cosineThreshold ?? COSINE_DEDUP_THRESHOLD;
@@ -65,6 +68,10 @@ export function dedupResults(
 
   // Final pass: guarantee compiled_truth representation
   deduped = guaranteeCompiledTruth(deduped, preDedup);
+
+  if (opts?.mmrLambda !== undefined) {
+    deduped = applyMmr(deduped, opts.embeddingMap, opts.mmrLambda);
+  }
 
   return deduped;
 }

@@ -98,6 +98,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       reranker_top_n_out: null,
       reranker_timeout_ms: 5000,
       floor_ratio: undefined,
+      mmr_lambda: 1.0,
       title_boost: 1.25,
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: false,
@@ -126,6 +127,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       reranker_top_n_out: null,
       reranker_timeout_ms: 5000,
       floor_ratio: undefined,
+      mmr_lambda: 1.0,
       title_boost: 1.25,
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: true,
@@ -152,6 +154,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       reranker_top_n_out: null,
       reranker_timeout_ms: 5000,
       floor_ratio: undefined,
+      mmr_lambda: 1.0,
       title_boost: 1.25,
       ...CROSS_MODAL_DEFAULTS,
       graph_signals: true,
@@ -474,6 +477,12 @@ describe('knobsHash determinism + cross-mode separation (CDX-4)', () => {
       expect(knobsHash(base)).not.toBe(knobsHash({ ...base, [key]: value }));
     }
   });
+
+  test('C4: mmr_lambda participates in the hash', () => {
+    const base = knobsHash(resolveSearchMode({ mode: 'balanced' }));
+    const diversified = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { mmr_lambda: 0.5 } }));
+    expect(base).not.toBe(diversified);
+  });
 });
 
 describe('loadOverridesFromConfig flat-map parser', () => {
@@ -693,6 +702,40 @@ describe('B1a — promoted hybrid ranking knobs', () => {
     expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.alias_hop_present_boost');
     expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.cosine_blend_rrf_weight');
     expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.cosine_blend_cosine_weight');
+  });
+});
+
+describe('C4 — MMR diversity lambda knob', () => {
+  test('default per mode is 1.0 (pure relevance / off)', () => {
+    for (const m of SEARCH_MODES) {
+      expect(resolveSearchMode({ mode: m }).mmr_lambda).toBe(1.0);
+    }
+  });
+
+  test('config key search.mmr_lambda overrides bundle', () => {
+    const ov = loadOverridesFromConfig({ 'search.mmr_lambda': '0.5' });
+    expect(ov.mmr_lambda).toBe(0.5);
+    expect(resolveSearchMode({ mode: 'balanced', overrides: ov }).mmr_lambda).toBe(0.5);
+  });
+
+  test('per-call mmr_lambda wins over config and bundle', () => {
+    const resolved = resolveSearchMode({
+      mode: 'balanced',
+      overrides: { mmr_lambda: 0.8 },
+      perCall: { mmr_lambda: 0.4 },
+    });
+    expect(resolved.mmr_lambda).toBe(0.4);
+  });
+
+  test('invalid config values are ignored', () => {
+    expect(loadOverridesFromConfig({ 'search.mmr_lambda': '-0.1' }).mmr_lambda).toBeUndefined();
+    expect(loadOverridesFromConfig({ 'search.mmr_lambda': '1.5' }).mmr_lambda).toBeUndefined();
+    expect(loadOverridesFromConfig({ 'search.mmr_lambda': 'NaN' }).mmr_lambda).toBeUndefined();
+    expect(loadOverridesFromConfig({ 'search.mmr_lambda': 'cheese' }).mmr_lambda).toBeUndefined();
+  });
+
+  test('SEARCH_MODE_CONFIG_KEYS includes search.mmr_lambda', () => {
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.mmr_lambda');
   });
 });
 

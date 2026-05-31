@@ -141,6 +141,13 @@ export interface ModeBundle {
   floor_ratio: number | undefined;
 
   /**
+   * C4/v0.42 — MMR diversity lambda. 1.0 = pure relevance / off; <1.0
+   * penalizes redundancy among embedded candidates. Default 1.0 all modes;
+   * activation gated on real-query A/B.
+   */
+  mmr_lambda: number;
+
+  /**
    * T2 (retrieval-maxpool incident) — title-phrase boost multiplier. When a
    * query is a contiguous token-run inside a page's title (or an exact full-
    * title match), multiply that result's score by this factor. <= 1.0 or
@@ -318,6 +325,7 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // v0.35.6.0 — undefined for all three bundles; the per-corpus ablation
     // (TODOS.md) gates any default flip.
     floor_ratio: undefined,
+    mmr_lambda: 1.0,
     // T2 — title-phrase boost ON by default (correctness fix, cheap + gated).
     title_boost: 1.25,
     // v0.36 cross-modal defaults (same across all modes — opt-in)
@@ -384,6 +392,7 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // v0.35.6.0 — undefined for all three bundles; the per-corpus ablation
     // (TODOS.md) gates any default flip.
     floor_ratio: undefined,
+    mmr_lambda: 1.0,
     // T2 — title-phrase boost ON by default (correctness fix, cheap + gated).
     title_boost: 1.25,
     // v0.36 cross-modal defaults (same across all modes — opt-in)
@@ -452,6 +461,7 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     // v0.35.6.0 — undefined for all three bundles; the per-corpus ablation
     // (TODOS.md) gates any default flip.
     floor_ratio: undefined,
+    mmr_lambda: 1.0,
     // T2 — title-phrase boost ON by default (correctness fix, cheap + gated).
     title_boost: 1.25,
     // v0.36 cross-modal defaults (same across all modes — opt-in)
@@ -528,6 +538,7 @@ export interface SearchKeyOverrides {
   reranker_timeout_ms?: number;
   // v0.35.6.0 — floor-ratio gate override.
   floor_ratio?: number;
+  mmr_lambda?: number;
   // T2 — title-phrase boost override.
   title_boost?: number;
   // v0.36 cross-modal overrides
@@ -592,6 +603,7 @@ export interface SearchPerCallOpts {
   reranker_timeout_ms?: number;
   // v0.35.6.0 — floor-ratio per-call override.
   floor_ratio?: number;
+  mmr_lambda?: number;
   // T2 — title-phrase boost per-call override.
   title_boost?: number;
   // v0.36 cross-modal per-call overrides
@@ -706,6 +718,7 @@ export function resolveSearchMode(input: ResolveSearchModeInput): ResolvedSearch
     reranker_timeout_ms: pickRerankerTimeoutMs(),
     // v0.35.6.0 — floor-ratio resolved via the same pick chain.
     floor_ratio: pick('floor_ratio'),
+    mmr_lambda: pick('mmr_lambda'),
     title_boost: pick('title_boost'),
     // v0.36 cross-modal knobs
     cross_modal_both_text_weight: pick('cross_modal_both_text_weight'),
@@ -960,6 +973,7 @@ export function knobsHash(
     `gab=${knobs.graph_adjacency_boost.toFixed(4)}`,
     `gcsb=${knobs.graph_cross_source_boost.toFixed(4)}`,
     `gsd=${knobs.graph_session_demote.toFixed(4)}`,
+    `mmrl=${knobs.mmr_lambda.toFixed(4)}`,
   ];
   const h = createHash('sha256');
   h.update(parts.join('|'));
@@ -1055,6 +1069,11 @@ export function loadOverridesFromConfig(
   if (fr !== undefined) {
     const n = parseFloat(fr);
     if (Number.isFinite(n) && n >= 0 && n <= 1) out.floor_ratio = n;
+  }
+  const mmrl = get('search.mmr_lambda');
+  if (mmrl !== undefined) {
+    const n = parseFloat(mmrl);
+    if (Number.isFinite(n) && n >= 0 && n <= 1) out.mmr_lambda = n;
   }
 
   // B1a/v0.42 — promoted hybrid ranking knobs.
@@ -1251,6 +1270,7 @@ export const SEARCH_MODE_CONFIG_KEYS: ReadonlyArray<string> = Object.freeze([
   'search.reranker.timeout_ms',
   // v0.35.6.0 — floor-ratio gate
   'search.floor_ratio',
+  'search.mmr_lambda',
   'search.rrf_k',
   'search.compiled_truth_boost',
   'search.backlink_boost_coef',

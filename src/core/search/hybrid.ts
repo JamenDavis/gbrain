@@ -1174,13 +1174,14 @@ export async function hybridSearch(
       { list: keywordResults, k: keywordK },
     ];
   let fused = rrfFusionWeighted(allLists, detail !== 'high', resolvedMode.compiled_truth_boost);
+  let mmrEmbeddingMap: Map<number, Float32Array> | undefined;
 
   // Cosine re-scoring before dedup so semantically better chunks survive.
   // v0.36 (D9): hydrate from the active embedding column so rescore happens
   // in the same vector space the HNSW just ranked in. Pre-v0.36 this
   // always pulled from `embedding` and silently corrupted alt-column ranks.
   if (queryEmbedding) {
-    fused = await cosineReScore(
+    const rescored = await cosineReScore(
       engine,
       fused,
       queryEmbedding,
@@ -1188,6 +1189,8 @@ export async function hybridSearch(
       resolvedMode.cosine_blend_rrf_weight,
       resolvedMode.cosine_blend_cosine_weight,
     );
+    fused = rescored.results;
+    mmrEmbeddingMap = rescored.embeddingMap;
   }
 
   // v0.29.1: post-fusion stages (backlink + salience + recency) run via
@@ -1254,7 +1257,11 @@ export async function hybridSearch(
   // aliasing in the postFusionOpts resolver near line ~256.
 
   // Dedup
-  const deduped = dedupResults(fused, dedupOpts);
+  const deduped = dedupResults(fused, {
+    ...(dedupOpts ?? {}),
+    mmrLambda: resolvedMode.mmr_lambda,
+    embeddingMap: mmrEmbeddingMap,
+  });
 
   // Auto-escalate: if detail=low returned 0, retry with high. The inner
   // call's onMeta fires with the escalated detail_resolved; do NOT also
@@ -1678,12 +1685,12 @@ async function cosineReScore(
   column: string = 'embedding',
   rrfWeight = 0.7,
   cosineWeight = 0.3,
-): Promise<SearchResult[]> {
+): Promise<{ results: SearchResult[]; embeddingMap: Map<number, Float32Array> }> {
   const chunkIds = results
     .map(r => r.chunk_id)
     .filter((id): id is number => id != null);
 
-  if (chunkIds.length === 0) return results;
+  if (chunkIds.length === 0) return { results, embeddingMap: new Map() };
 
   let embeddingMap: Map<number, Float32Array>;
   try {
@@ -1694,15 +1701,15 @@ async function cosineReScore(
     embeddingMap = await engine.getEmbeddingsByChunkIds(chunkIds, column);
   } catch {
     // DB error is non-fatal, return results without re-scoring
-    return results;
+    return { results, embeddingMap: new Map() };
   }
 
-  if (embeddingMap.size === 0) return results;
+  if (embeddingMap.size === 0) return { results, embeddingMap };
 
   // Normalize RRF scores to 0-1 for blending
   const maxRrf = Math.max(...results.map(r => r.score));
 
-  return results.map(r => {
+  const rescored = results.map(r => {
     const chunkEmb = r.chunk_id != null ? embeddingMap.get(r.chunk_id) : undefined;
     if (!chunkEmb) return r;
 
@@ -1716,6 +1723,8 @@ async function cosineReScore(
 
     return { ...r, score: blended, vector_cosine: cosine };
   }).sort((a, b) => b.score - a.score);
+
+  return { results: rescored, embeddingMap };
 }
 
 export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
