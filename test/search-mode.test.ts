@@ -97,6 +97,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       reranker_top_n_in: 30,
       reranker_top_n_out: null,
       reranker_timeout_ms: 5000,
+      listwise_rerank_enabled: false,
       floor_ratio: undefined,
       mmr_lambda: 1.0,
       title_boost: 1.25,
@@ -126,6 +127,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       reranker_top_n_in: 30,
       reranker_top_n_out: null,
       reranker_timeout_ms: 5000,
+      listwise_rerank_enabled: false,
       floor_ratio: undefined,
       mmr_lambda: 1.0,
       title_boost: 1.25,
@@ -153,6 +155,7 @@ describe('SEARCH_MODES + MODE_BUNDLES canonical shape', () => {
       reranker_top_n_in: 30,
       reranker_top_n_out: null,
       reranker_timeout_ms: 5000,
+      listwise_rerank_enabled: false,
       floor_ratio: undefined,
       mmr_lambda: 1.0,
       title_boost: 1.25,
@@ -736,6 +739,39 @@ describe('C4 — MMR diversity lambda knob', () => {
 
   test('SEARCH_MODE_CONFIG_KEYS includes search.mmr_lambda', () => {
     expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.mmr_lambda');
+  });
+});
+
+describe('D3/v0.42 — listwise_rerank_enabled knob', () => {
+  test('default per mode stays off', () => {
+    for (const m of SEARCH_MODES) {
+      expect(resolveSearchMode({ mode: m }).listwise_rerank_enabled).toBe(false);
+    }
+  });
+
+  test('config key search.listwise_rerank_enabled overrides bundle', () => {
+    const ov = loadOverridesFromConfig({ 'search.listwise_rerank_enabled': '1' });
+    expect(ov.listwise_rerank_enabled).toBe(true);
+    expect(resolveSearchMode({ mode: 'balanced', overrides: ov }).listwise_rerank_enabled).toBe(true);
+  });
+
+  test('per-call override wins over config and bundle', () => {
+    const resolved = resolveSearchMode({
+      mode: 'balanced',
+      overrides: { listwise_rerank_enabled: true },
+      perCall: { listwise_rerank_enabled: false },
+    });
+    expect(resolved.listwise_rerank_enabled).toBe(false);
+  });
+
+  test('knobsHash differs when toggled', () => {
+    const off = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { listwise_rerank_enabled: false } }));
+    const on = knobsHash(resolveSearchMode({ mode: 'balanced', perCall: { listwise_rerank_enabled: true } }));
+    expect(off).not.toBe(on);
+  });
+
+  test('SEARCH_MODE_CONFIG_KEYS includes search.listwise_rerank_enabled', () => {
+    expect(SEARCH_MODE_CONFIG_KEYS).toContain('search.listwise_rerank_enabled');
   });
 });
 

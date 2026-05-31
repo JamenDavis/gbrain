@@ -121,6 +121,11 @@ export interface ModeBundle {
   reranker_top_n_out: number | null;
   /** HTTP timeout in ms (default 5000). Threaded into gateway.rerank. */
   reranker_timeout_ms: number;
+  /**
+   * D3/v0.42 - optional listwise LLM rerank pass after the cross-encoder.
+   * Default OFF all modes; activation gated, tokenmax-first, on real-query A/B.
+   */
+  listwise_rerank_enabled: boolean;
 
   /**
    * v0.35.6.0 — floor-ratio gate for metadata-axis boost stages (backlink,
@@ -322,6 +327,7 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     reranker_top_n_in: 30,
     reranker_top_n_out: null,
     reranker_timeout_ms: 5000,
+    listwise_rerank_enabled: false,
     // v0.35.6.0 — undefined for all three bundles; the per-corpus ablation
     // (TODOS.md) gates any default flip.
     floor_ratio: undefined,
@@ -389,6 +395,7 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     reranker_top_n_in: 30,
     reranker_top_n_out: null,
     reranker_timeout_ms: 5000,
+    listwise_rerank_enabled: false,
     // v0.35.6.0 — undefined for all three bundles; the per-corpus ablation
     // (TODOS.md) gates any default flip.
     floor_ratio: undefined,
@@ -458,6 +465,7 @@ export const MODE_BUNDLES: Readonly<Record<SearchMode, Readonly<ModeBundle>>> = 
     reranker_top_n_in: 30,
     reranker_top_n_out: null,
     reranker_timeout_ms: 5000,
+    listwise_rerank_enabled: false,
     // v0.35.6.0 — undefined for all three bundles; the per-corpus ablation
     // (TODOS.md) gates any default flip.
     floor_ratio: undefined,
@@ -536,6 +544,7 @@ export interface SearchKeyOverrides {
   // number | undefined.
   reranker_top_n_out?: number | null;
   reranker_timeout_ms?: number;
+  listwise_rerank_enabled?: boolean;
   // v0.35.6.0 — floor-ratio gate override.
   floor_ratio?: number;
   mmr_lambda?: number;
@@ -601,6 +610,7 @@ export interface SearchPerCallOpts {
   reranker_top_n_in?: number;
   reranker_top_n_out?: number | null;
   reranker_timeout_ms?: number;
+  listwise_rerank_enabled?: boolean;
   // v0.35.6.0 — floor-ratio per-call override.
   floor_ratio?: number;
   mmr_lambda?: number;
@@ -716,6 +726,7 @@ export function resolveSearchMode(input: ResolveSearchModeInput): ResolvedSearch
     reranker_top_n_in: pick('reranker_top_n_in'),
     reranker_top_n_out: pick('reranker_top_n_out'),
     reranker_timeout_ms: pickRerankerTimeoutMs(),
+    listwise_rerank_enabled: pick('listwise_rerank_enabled'),
     // v0.35.6.0 — floor-ratio resolved via the same pick chain.
     floor_ratio: pick('floor_ratio'),
     mmr_lambda: pick('mmr_lambda'),
@@ -974,6 +985,7 @@ export function knobsHash(
     `gcsb=${knobs.graph_cross_source_boost.toFixed(4)}`,
     `gsd=${knobs.graph_session_demote.toFixed(4)}`,
     `mmrl=${knobs.mmr_lambda.toFixed(4)}`,
+    `lwr=${knobs.listwise_rerank_enabled ? 1 : 0}`,
   ];
   const h = createHash('sha256');
   h.update(parts.join('|'));
@@ -1230,6 +1242,11 @@ export function loadOverridesFromConfig(
     out.graph_signals = gs === '1' || gs.toLowerCase() === 'true';
   }
 
+  const lwr = get('search.listwise_rerank_enabled');
+  if (lwr !== undefined) {
+    out.listwise_rerank_enabled = lwr === '1' || lwr.toLowerCase() === 'true';
+  }
+
   const ar = get('search.adaptive_return');
   if (ar !== undefined) {
     out.adaptive_return = ar === '1' || ar.toLowerCase() === 'true';
@@ -1301,6 +1318,7 @@ export const SEARCH_MODE_CONFIG_KEYS: ReadonlyArray<string> = Object.freeze([
   'search.cross_modal.llm_intent',
   // v0.40.4 graph signals
   'search.graph_signals',
+  'search.listwise_rerank_enabled',
   // v0.40.3.0 contextual retrieval — tier override + soft kill switch.
   // Per-mode default lives in the bundle; this key lets power users
   // override at the per-key level without flipping the global mode.

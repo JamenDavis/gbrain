@@ -23,6 +23,7 @@ import {
 import { loadConfigWithEngine } from '../config.ts';
 import { dedupResults } from './dedup.ts';
 import { applyReranker } from './rerank.ts';
+import { applyListwiseRerank } from './listwise-rerank.ts';
 import { autoDetectDetail, classifyQuery, isAmbiguousModalityQuery } from './query-intent.ts';
 import { isTitlePhraseMatch } from './title-match.ts';
 import { normalizeAlias } from './alias-normalize.ts';
@@ -1288,11 +1289,14 @@ export async function hybridSearch(
   const reranked = rerankerOpts.enabled
     ? await applyReranker(query, deduped, rerankerOpts as any)
     : deduped;
+  const listwiseReranked = resolvedMode.listwise_rerank_enabled
+    ? await applyListwiseRerank(query, reranked, { enabled: true })
+    : reranked;
 
   // T3 — free-text alias hop. Runs AFTER rerank so a query that is a page's
   // declared chosen name reliably surfaces that page regardless of how the
   // reranker scored body chunks. Fail-open on pre-v110 brains.
-  const aliasHopped = await applyAliasHop(engine, reranked, query, {
+  const aliasHopped = await applyAliasHop(engine, listwiseReranked, query, {
     sourceId: opts?.sourceId,
     sourceIds: opts?.sourceIds,
     presentBoost: resolvedMode.alias_hop_present_boost,

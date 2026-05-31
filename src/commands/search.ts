@@ -53,6 +53,7 @@ const KNOB_DESCRIPTIONS: Record<keyof ModeBundle, string> = {
   reranker_top_n_in: 'Candidates sent to reranker per call',
   reranker_top_n_out: 'Cap on reranked output (null = no truncate)',
   reranker_timeout_ms: 'HTTP timeout for the reranker call',
+  listwise_rerank_enabled: 'Optional listwise LLM rerank pass after the cross-encoder (off by default)',
   floor_ratio: 'Floor-ratio gate for metadata boosts (0..1, undefined = off)',
   mmr_lambda: 'MMR diversity lambda (1.0 = off / pure relevance)',
   title_boost: 'Title-phrase boost multiplier (query is a title token-run; 1.0 = off)',
